@@ -94,7 +94,7 @@ func Open(path string) (*Store, error) {
  id INTEGER PRIMARY KEY, title TEXT NOT NULL, group_name TEXT NOT NULL, date TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT '', example TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '', raw_date TEXT NOT NULL DEFAULT '', raw_cells TEXT NOT NULL DEFAULT '{}', import_key TEXT UNIQUE, import_warning TEXT NOT NULL DEFAULT '', origin TEXT NOT NULL DEFAULT 'manual', image_state TEXT NOT NULL DEFAULT 'pending', image_error TEXT NOT NULL DEFAULT '', style TEXT NOT NULL DEFAULT '{}');
  CREATE INDEX IF NOT EXISTS sets_group_date ON sets(group_name,date DESC,id);
  CREATE INDEX IF NOT EXISTS sets_date ON sets(date DESC,id);
- CREATE TABLE IF NOT EXISTS images (id INTEGER PRIMARY KEY, set_id INTEGER NOT NULL REFERENCES sets(id) ON DELETE CASCADE, mime TEXT NOT NULL, bytes BLOB NOT NULL, hash TEXT NOT NULL, source_url TEXT NOT NULL DEFAULT '', UNIQUE(set_id,hash));
+ CREATE TABLE IF NOT EXISTS images (id INTEGER PRIMARY KEY, set_id INTEGER NOT NULL REFERENCES sets(id) ON DELETE CASCADE, mime TEXT NOT NULL, bytes BLOB NOT NULL, hash TEXT NOT NULL, source_url TEXT NOT NULL DEFAULT '', sort_order INTEGER NOT NULL DEFAULT 0, UNIQUE(set_id,hash));
  CREATE INDEX IF NOT EXISTS images_set ON images(set_id,id);
  CREATE TABLE IF NOT EXISTS remote_limits (host TEXT PRIMARY KEY, next_at INTEGER NOT NULL DEFAULT 0, paused_until INTEGER NOT NULL DEFAULT 0, reason TEXT NOT NULL DEFAULT '');
  CREATE TABLE IF NOT EXISTS remote_leases (host TEXT PRIMARY KEY, until INTEGER NOT NULL);
@@ -136,6 +136,32 @@ func Open(path string) (*Store, error) {
 	rows.Close()
 	if err == nil && styleColumn == 0 {
 		_, err = db.Exec(`ALTER TABLE sets ADD COLUMN style TEXT NOT NULL DEFAULT '{}'`)
+	}
+	if err == nil {
+		var imageOrderColumn int
+		imageRows, queryErr := db.Query(`PRAGMA table_info(images)`)
+		if queryErr != nil {
+			err = queryErr
+		} else {
+			for imageRows.Next() {
+				var cid, notNull, primaryKey int
+				var name, kind string
+				var defaultValue sql.NullString
+				if err = imageRows.Scan(&cid, &name, &kind, &notNull, &defaultValue, &primaryKey); err != nil {
+					break
+				}
+				if name == "sort_order" {
+					imageOrderColumn++
+				}
+			}
+			if err == nil {
+				err = imageRows.Err()
+			}
+			imageRows.Close()
+			if err == nil && imageOrderColumn == 0 {
+				_, err = db.Exec(`ALTER TABLE images ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0`)
+			}
+		}
 	}
 	if err == nil {
 		var version int
@@ -292,7 +318,7 @@ func scanSet(row interface{ Scan(...any) error }) (Set, error) {
 	return x, err
 }
 func (s *Store) attach(ctx context.Context, x *Set) error {
-	rows, err := s.db.QueryContext(ctx, "SELECT id,source_url,hash FROM images WHERE set_id=? ORDER BY id", x.ID)
+	rows, err := s.db.QueryContext(ctx, "SELECT id,source_url,hash FROM images WHERE set_id=? ORDER BY sort_order,id", x.ID)
 	if err != nil {
 		return err
 	}
@@ -330,6 +356,77 @@ func (s *Store) Delete(ctx context.Context, id SetID) error {
 		return sql.ErrNoRows
 	}
 	return nil
+}
+
+func (s *Store) DeleteImage(ctx context.Context, setID SetID, imageID ImageID) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, "DELETE FROM images WHERE id=? AND set_id=?", imageID, setID)
+	if err != nil {
+		return err
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if count == 0 {
+		return sql.ErrNoRows
+	}
+	if _, err = tx.ExecContext(ctx, "UPDATE sets SET image_state=CASE WHEN EXISTS(SELECT 1 FROM images WHERE set_id=?) THEN 'ready' ELSE 'pending' END,image_error='' WHERE id=?", setID, setID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+var ErrInvalidImageOrder = errors.New("image order must contain every stored image exactly once")
+
+func (s *Store) ReorderImages(ctx context.Context, setID SetID, ids []ImageID) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var exists int
+	if err = tx.QueryRowContext(ctx, "SELECT 1 FROM sets WHERE id=?", setID).Scan(&exists); err != nil {
+		return err
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT id FROM images WHERE set_id=?", setID)
+	if err != nil {
+		return err
+	}
+	stored := map[ImageID]bool{}
+	for rows.Next() {
+		var id ImageID
+		if err = rows.Scan(&id); err != nil {
+			break
+		}
+		stored[id] = true
+	}
+	if err == nil {
+		err = rows.Err()
+	}
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	if len(ids) != len(stored) {
+		return ErrInvalidImageOrder
+	}
+	for _, id := range ids {
+		if !stored[id] {
+			return ErrInvalidImageOrder
+		}
+		delete(stored, id)
+	}
+	for i, id := range ids {
+		if _, err = tx.ExecContext(ctx, "UPDATE images SET sort_order=? WHERE id=? AND set_id=?", i, id, setID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (s *Store) List(ctx context.Context, f Filter) (Page, error) {
@@ -545,6 +642,10 @@ func (s *Store) addImages(ctx context.Context, id SetID, rasters []Raster, requi
 		return err
 	}
 	hashes := map[string]bool{}
+	var nextOrder int
+	if err = tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(sort_order),-1)+1 FROM images WHERE set_id=?", id).Scan(&nextOrder); err != nil {
+		return err
+	}
 	rows, err := tx.QueryContext(ctx, "SELECT hash FROM images WHERE set_id=?", id)
 	if err != nil {
 		return err
@@ -574,9 +675,10 @@ func (s *Store) addImages(ctx context.Context, id SetID, rasters []Raster, requi
 		if len(hashes) >= MaxSetImages {
 			return ErrAlbumFull
 		}
-		if _, err = tx.ExecContext(ctx, "INSERT INTO images(set_id,mime,bytes,hash,source_url) VALUES(?,?,?,?,?)", id, r.MIME, r.Bytes, hash, r.SourceURL); err != nil {
+		if _, err = tx.ExecContext(ctx, "INSERT INTO images(set_id,mime,bytes,hash,source_url,sort_order) VALUES(?,?,?,?,?,?)", id, r.MIME, r.Bytes, hash, r.SourceURL, nextOrder); err != nil {
 			return err
 		}
+		nextOrder++
 		hashes[hash] = true
 	}
 	if requireComplete && len(hashes) < MinSetImages {

@@ -49,7 +49,7 @@ func RouterWithSheetSync(store *Store, token string, sheetSync *SheetSync) *gin.
 	fail := func(c *gin.Context, err error) {
 		code := 500
 		message := "Database operation failed"
-		if errors.Is(err, ErrAlbumFull) || errors.Is(err, ErrAlbumIncomplete) {
+		if errors.Is(err, ErrAlbumFull) || errors.Is(err, ErrAlbumIncomplete) || errors.Is(err, ErrInvalidImageOrder) {
 			code = 400
 			message = err.Error()
 		}
@@ -437,6 +437,50 @@ func RouterWithSheetSync(store *Store, token string, sheetSync *SheetSync) *gin.
 			return
 		}
 		if err := store.RotateImage(c.Request.Context(), id, ImageID(imageID)); err != nil {
+			fail(c, err)
+			return
+		}
+		x, err := store.Get(c.Request.Context(), id)
+		if err != nil {
+			fail(c, err)
+			return
+		}
+		c.JSON(200, x)
+	})
+	admin.DELETE("/sets/:id/images/:imageID", func(c *gin.Context) {
+		id, ok := parseID(c)
+		if !ok {
+			return
+		}
+		imageID, err := strconv.ParseInt(c.Param("imageID"), 10, 64)
+		if err != nil || imageID <= 0 {
+			c.JSON(400, gin.H{"error": "invalid image ID"})
+			return
+		}
+		if err := store.DeleteImage(c.Request.Context(), id, ImageID(imageID)); err != nil {
+			fail(c, err)
+			return
+		}
+		x, err := store.Get(c.Request.Context(), id)
+		if err != nil {
+			fail(c, err)
+			return
+		}
+		c.JSON(200, x)
+	})
+	admin.PUT("/sets/:id/image-order", func(c *gin.Context) {
+		id, ok := parseID(c)
+		if !ok {
+			return
+		}
+		var payload struct {
+			ImageIDs []ImageID `json:"imageIds"`
+		}
+		if err := c.ShouldBindJSON(&payload); err != nil {
+			c.JSON(400, gin.H{"error": "provide imageIds in display order"})
+			return
+		}
+		if err := store.ReorderImages(c.Request.Context(), id, payload.ImageIDs); err != nil {
 			fail(c, err)
 			return
 		}

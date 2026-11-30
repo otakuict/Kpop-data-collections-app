@@ -46,6 +46,10 @@ select option{background:#14263b;color:#edf4fb}
 input:focus,textarea:focus,.group-filter select:focus{border-color:var(--accent)}
 input[readonly]{background:#14263b;color:#b4c2d2}
 .search input{background:transparent}
+.search{min-width:0}
+.search input{min-width:0;flex:1}
+.search .clear-search{display:flex;align-items:center;justify-content:center;flex:0 0 25px;width:25px;height:25px;border-radius:4px;color:#9aaec3}
+.search .clear-search:hover:not(:disabled){background:#193850;color:#75d7f2}
 .stats-grid>div,.catalog-panel,.import-card,.log-panel{background:var(--surface);border-color:#25384c}
 .stats-grid>div{border-radius:9px}
 .tabs button.active{color:var(--highlight);border-color:var(--accent)}
@@ -62,6 +66,20 @@ input[readonly]{background:#14263b;color:#b4c2d2}
 .stored-images{display:grid;grid-template-columns:repeat(auto-fill,minmax(80px,1fr));gap:10px;margin:15px 0}
 .stored-images img{display:block;width:100%;aspect-ratio:4/5;object-fit:cover;border-radius:4px}
 .stored-images button{width:100%;margin-top:5px;padding:5px 2px;font-size:10px;color:var(--forest)}
+.image-order-help{margin:12px 0 0}
+.stored-image{min-width:0;border-radius:5px;transition:opacity .15s,outline-color .15s}
+.stored-image.dragging{opacity:.45}
+.stored-image:has(img:hover){outline:1px solid #3b7594}
+.stored-image-preview{position:relative}
+.stored-image-preview img{cursor:grab;touch-action:pan-y}
+.stored-image-preview img:active{cursor:grabbing}
+.stored-images .image-remove{position:absolute;top:4px;right:4px;display:flex;align-items:center;justify-content:center;width:24px;height:24px;margin:0;padding:0;border-radius:4px;background:#321d25e6;color:#ffd8d8}
+.stored-images .image-remove:hover:not(:disabled){background:#a53e35;color:#fff}
+.image-position{position:absolute;left:4px;top:4px;padding:3px 5px;border-radius:3px;background:#081622d9;color:#fff;font-size:9px}
+.stored-images .image-controls{display:flex;justify-content:space-between;gap:4px}
+.stored-images .image-controls button{display:flex;align-items:center;justify-content:center;width:50%;margin-top:5px;padding:3px;border:1px solid #294765;border-radius:3px;color:#75d7f2}
+.stored-images .image-controls button:disabled{opacity:.35}
+.stored-images .rotate-image{color:#75d7f2}
 .icon-btn:hover:not(:disabled),.pagination button:hover:not(:disabled){background:#193850;border-color:#4f94b7;color:var(--highlight)}
 .review-table{scrollbar-color:#436584 #0c1726}
 .review-table th{background:#173047;color:#e1eef9}
