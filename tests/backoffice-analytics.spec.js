@@ -26,7 +26,9 @@ test('sidebar opens usage charts, changes range, and preserves the dashboard on 
   expect(route.request().headers().authorization).toMatch(/^Bearer /);
   const days = Number(new URL(route.request().url()).searchParams.get('days'));
   requestedDays.push(days);
-  return route.fulfill({ json: report(days) });
+  return route.fulfill({ json: days === 1
+   ? { ...report(days), countries: [{ country: 'JP', visitors: 12, visits: 18, totalSeconds: 2160, averageSeconds: 120 }] }
+   : report(days) });
  });
  await signIn(page);
  await page.getByRole('link', { name: 'Usage dashboard' }).click();
@@ -37,6 +39,11 @@ test('sidebar opens usage charts, changes range, and preserves the dashboard on 
  await expect(page.getByRole('cell', { name: 'Unknown', exact: true })).toBeVisible();
  await expect(page.locator('canvas')).toHaveCount(3);
  await expect(page.getByRole('img', { name: 'Daily visitors' })).toBeVisible();
+ await page.getByLabel('Date range').selectOption('1');
+ await expect.poll(() => requestedDays.at(-1)).toBe(1);
+ await expect(page.getByRole('cell', { name: 'Japan', exact: true })).toBeVisible();
+ await expect(page.getByRole('cell', { name: 'Thailand', exact: true })).toHaveCount(0);
+ await expect(page.locator('.usage-countries')).toContainText('Today (UTC)');
  await page.getByLabel('Date range').selectOption('7');
  await expect.poll(() => requestedDays.at(-1)).toBe(7);
  await page.getByLabel('Date range').selectOption('90');

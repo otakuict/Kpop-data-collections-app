@@ -154,7 +154,7 @@ docs/design/              สอง design candidates, cross-judge และแ�
 | `GET /api/health` | Readiness ของ API + database |
 | `POST /api/presence` | Consented heartbeat; requires `X-Gallery-Analytics-Consent: accepted`; otherwise clears the cookie and returns `204` without tracking |
 | `DELETE /api/presence` | Clear the visitor cookie after rejection or expiry; returns `204` |
-| `GET /api/admin/analytics?days=30` | Private usage dashboard: online, unique browsers, visits, observed duration, daily UTC totals and countries; `days` accepts 7, 30 or 90 |
+| `GET /api/admin/analytics?days=30` | Private usage dashboard: online, unique browsers, visits, observed duration, daily UTC totals and countries; `days` accepts 1 (today), 7, 30 or 90 |
 | `GET /api/admin/ingestion` | Gank policy, remaining budget and cooldown |
 | `POST /api/admin/session` | แลก `ADMIN_TOKEN` เป็น JWT อายุ 24 ชั่วโมง |
 | `GET /api/admin/status` | ตรวจ bearer token หรือ JWT |

@@ -186,8 +186,8 @@ func RouterWithSheetSync(store *Store, token string, sheetSync *SheetSync) *gin.
 	registerTeraBox(admin, store, token, sheetSync, &sheetSyncActive)
 	admin.GET("/analytics", func(c *gin.Context) {
 		days, err := strconv.Atoi(c.DefaultQuery("days", "30"))
-		if err != nil || (days != 7 && days != 30 && days != 90) {
-			c.JSON(400, gin.H{"error": "days must be 7, 30, or 90"})
+		if err != nil || (days != 1 && days != 7 && days != 30 && days != 90) {
+			c.JSON(400, gin.H{"error": "days must be 1, 7, 30, or 90"})
 			return
 		}
 		report, err := store.Usage(c.Request.Context(), time.Now(), days)

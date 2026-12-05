@@ -66,6 +66,35 @@ func TestAnalyticsClipsVisitsToUTCDaysAndSelectedRange(t *testing.T) {
 	}
 }
 
+func TestAnalyticsTodayIncludesOnlyCurrentUTCDayAndCountry(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "usage.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	now := time.Date(2026, 10, 23, 12, 0, 0, 0, time.UTC)
+	today := now.Truncate(24 * time.Hour).Unix()
+	for _, visit := range []struct {
+		country    string
+		start, end int64
+	}{
+		{"TH", today - 120, today - 60},
+		{"JP", today - 20, today + 20},
+		{"JP", today + 60, today + 100},
+	} {
+		if _, err := store.db.Exec(`INSERT INTO usage_visits(visitor_id,country,started_at,last_seen) VALUES('one',?,?,?)`, visit.country, visit.start, visit.end); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := store.Usage(t.Context(), now, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.From != "2026-10-23" || got.To != "2026-10-23" || len(got.Daily) != 1 || got.Visits != 2 || got.TotalSeconds != 60 || len(got.Countries) != 1 || got.Countries[0].Country != "JP" || got.Countries[0].Visits != 2 {
+		t.Fatalf("today must include only today's visits and countries: %+v", got)
+	}
+}
+
 func TestAnalyticsIsPrivateAndValidatesRange(t *testing.T) {
 	store, err := Open(filepath.Join(t.TempDir(), "usage.sqlite"))
 	if err != nil {
@@ -78,7 +107,7 @@ func TestAnalyticsIsPrivateAndValidatesRange(t *testing.T) {
 		query, token string
 		status       int
 	}{
-		{"", "", 401}, {"", token, 200}, {"?days=7", token, 200}, {"?days=90", token, 200}, {"?days=0", token, 400}, {"?days=365", token, 400}, {"?days=bad", token, 400},
+		{"", "", 401}, {"", token, 200}, {"?days=1", token, 200}, {"?days=7", token, 200}, {"?days=90", token, 200}, {"?days=0", token, 400}, {"?days=365", token, 400}, {"?days=bad", token, 400},
 	} {
 		request := httptest.NewRequest(http.MethodGet, "/api/admin/analytics"+check.query, nil)
 		request.Header.Set("Authorization", "Bearer "+check.token)

@@ -37,7 +37,7 @@
 <section class="usage-dashboard" aria-label="Gallery usage">
  <div class="page-heading usage-heading">
   <div><div class="eyebrow">A CLOSER LOOK AT YOUR AUDIENCE</div><h1>Usage dashboard<span>.</span></h1><p>See who visits the gallery and how long they spend exploring.</p></div>
-  <div class="usage-controls"><label>Date range<select aria-label="Date range" bind:value={days} onchange={changeRange}><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option></select></label><button class="icon-btn" aria-label="Refresh usage" onclick={load} disabled={loading}><RefreshCw size={17} class={loading?'spin':''}/></button></div>
+  <div class="usage-controls"><label>Date range<select aria-label="Date range" bind:value={days} onchange={changeRange}><option value="1">Today</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option></select></label><button class="icon-btn" aria-label="Refresh usage" onclick={load} disabled={loading}><RefreshCw size={17} class={loading?'spin':''}/></button></div>
  </div>
 
  {#if error}<div class="alert error" role="alert"><CircleAlert size={17}/><span>{error}{report?' Showing the last successful update.':''}</span><button class="text-btn" onclick={load} disabled={loading}>Retry</button></div>{/if}
@@ -59,7 +59,7 @@
    <article class="usage-panel"><div class="usage-panel-heading"><div><h2><Clock3 size={17}/>Time spent</h2><p>Average observed time per visit, by day</p></div><span class="usage-legend violet"><i></i>Seconds</span></div><UsageChart labels={dailyLabels} values={report.daily.map(day=>day.averageSeconds)} label="Average visit duration" color="#b0a0f5" seconds/></article>
   </div>
 
-  <article class="usage-panel usage-countries"><div class="usage-panel-heading"><div><h2><Globe2 size={17}/>Where visitors come from</h2><p>Approximate country, based on the visitor’s network</p></div><span class="usage-country-count">{knownCountries} {knownCountries===1?'country':'countries'}</span></div>
+  <article class="usage-panel usage-countries"><div class="usage-panel-heading"><div><h2><Globe2 size={17}/>Where visitors come from</h2><p>Approximate country, based on the visitor’s network · {days==='1'?'Today':`Last ${days} days`} (UTC)</p></div><span class="usage-country-count">{knownCountries} {knownCountries===1?'country':'countries'}</span></div>
    {#if report.countries.length}
     <div class="usage-country-grid"><UsageChart type="bar" labels={topCountries.map(country=>countryName(country.country))} values={topCountries.map(country=>country.visitors)} label="Visitors by country" color="#79d7bb"/>
      <div class="usage-country-table"><table><caption class="sr-only">Visitors and visits by country</caption><thead><tr><th scope="col">Country</th><th scope="col">People</th><th scope="col">Visits</th><th scope="col">Avg. time</th></tr></thead><tbody>{#each report.countries as country}<tr><td><span class="usage-country-code" aria-hidden="true">{country.country||'—'}</span>{countryName(country.country)}</td><td>{number.format(country.visitors)}</td><td>{number.format(country.visits)}</td><td>{duration(country.averageSeconds)}</td></tr>{/each}</tbody></table></div>
