@@ -1,0 +1,281 @@
+package gallery
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"path"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type teraDriveResult struct {
+	SourceAccount int      `json:"sourceAccount"`
+	TargetAccount int      `json:"targetAccount"`
+	Copied        []string `json:"copied"`
+}
+
+func (t teraClient) requestOrigin(session teraSession) (string, error) {
+	if session.Host != "" {
+		return teraBrowserOrigin(session.Host)
+	}
+	if t.baseURL != "" {
+		return t.baseURL, nil
+	}
+	return teraBrowserOrigin("")
+}
+
+func (t teraClient) browserJSON(ctx context.Context, session teraSession, method, endpoint string, query url.Values, form url.Values) (map[string]json.RawMessage, error) {
+	origin, err := t.requestOrigin(session)
+	if err != nil {
+		return nil, err
+	}
+	u := origin + endpoint
+	if len(query) > 0 {
+		u += "?" + query.Encode()
+	}
+	var body io.Reader
+	if form != nil {
+		body = strings.NewReader(form.Encode())
+	}
+	req, err := http.NewRequestWithContext(ctx, method, u, body)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Cookie", session.Cookie)
+	req.Header.Set("Referer", origin+"/main")
+	req.Header.Set("User-Agent", "Mozilla/5.0")
+	req.Header.Set("Accept", "application/json")
+	if form != nil {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	response, err := loggedDo(t.client, req)
+	if err != nil {
+		return nil, errors.New("TeraBox connection failed; reconnect the account")
+	}
+	defer response.Body.Close()
+	if response.StatusCode != 200 {
+		return nil, fmt.Errorf("TeraBox returned HTTP %d", response.StatusCode)
+	}
+	raw, err := io.ReadAll(io.LimitReader(response.Body, (2<<20)+1))
+	if err != nil || len(raw) > 2<<20 {
+		return nil, errors.New("TeraBox response exceeded limit")
+	}
+	var result map[string]json.RawMessage
+	if json.Unmarshal(raw, &result) != nil {
+		return nil, errors.New("TeraBox returned invalid JSON")
+	}
+	var errno int
+	if json.Unmarshal(result["errno"], &errno) != nil {
+		return nil, errors.New("TeraBox response has no status")
+	}
+	if errno == -6 {
+		return nil, &teraSessionError{}
+	}
+	if errno != 0 {
+		return nil, fmt.Errorf("TeraBox error %d", errno)
+	}
+	return result, nil
+}
+
+func (t teraClient) renameFolder(ctx context.Context, session teraSession, oldPath, newName string) error {
+	if session.BDSToken == "" || session.JSToken == "" {
+		return errors.New("Reconnect this TeraBox account with bdstoken and jsToken to rename folders")
+	}
+	fileList, _ := json.Marshal([]map[string]string{{"path": oldPath, "newname": newName}})
+	_, err := t.browserJSON(ctx, session, http.MethodPost, "/rest/2.0/xpan/file", url.Values{"method": {"filemanager"}, "opera": {"rename"}, "bdstoken": {session.BDSToken}, "jsToken": {session.JSToken}}, url.Values{"filelist": {string(fileList)}})
+	return err
+}
+
+type teraSharedItem struct {
+	ID    int64  `json:"fs_id"`
+	Name  string `json:"server_filename"`
+	IsDir int    `json:"isdir"`
+}
+
+func (t teraClient) sharedFolder(ctx context.Context, session teraSession, link, expectedName string) (int64, int64, int64, error) {
+	parsed, err := url.Parse(link)
+	if err != nil || !strings.HasPrefix(parsed.Path, "/s/") {
+		return 0, 0, 0, errors.New("Invalid TeraBox share link")
+	}
+	short := strings.TrimPrefix(parsed.Path, "/s/")
+	result, err := t.browserJSON(ctx, session, http.MethodGet, "/share/list", url.Values{"shorturl": {short}, "root": {"1"}, "page": {"1"}, "jsToken": {session.JSToken}}, nil)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	var shareID, owner int64
+	if json.Unmarshal(result["shareid"], &shareID) != nil || json.Unmarshal(result["uk"], &owner) != nil || shareID <= 0 || owner <= 0 {
+		return 0, 0, 0, errors.New("TeraBox share details are incomplete")
+	}
+	var items []teraSharedItem
+	if json.Unmarshal(result["list"], &items) != nil || len(items) != 1 || items[0].ID <= 0 || items[0].IsDir != 1 || items[0].Name != expectedName {
+		return 0, 0, 0, errors.New("TeraBox share does not contain exactly one folder")
+	}
+	return shareID, owner, items[0].ID, nil
+}
+
+func (t teraClient) transferFolder(ctx context.Context, session teraSession, shareID, owner, fileID int64, destination string) error {
+	if session.BDSToken == "" || session.JSToken == "" {
+		return errors.New("Reconnect the destination TeraBox account with bdstoken and jsToken to copy folders")
+	}
+	ids, _ := json.Marshal([]int64{fileID})
+	_, err := t.browserJSON(ctx, session, http.MethodPost, "/share/transfer", url.Values{"shareid": {strconv.FormatInt(shareID, 10)}, "from": {strconv.FormatInt(owner, 10)}, "ondup": {"newcopy"}, "jsToken": {session.JSToken}, "bdstoken": {session.BDSToken}}, url.Values{"fsidlist": {string(ids)}, "path": {destination}})
+	return err
+}
+
+func validTeraFolderName(name string) bool {
+	return name != "" && name != "." && name != ".." && len(name) <= 255 && strings.TrimSpace(name) == name && !strings.ContainsAny(name, "/\\\x00\r\n")
+}
+
+func (t *teraService) renameDriveFolder(ctx context.Context, accountID int, fileID int64, name string) error {
+	if accountID < 1 || accountID > 2 || fileID <= 0 || !validTeraFolderName(name) {
+		return errors.New("Choose a folder and a valid new name")
+	}
+	listing, err := t.rootNames(ctx, accountID, 0)
+	if err != nil {
+		return err
+	}
+	if !listing.complete {
+		return errors.New("Folder listing is incomplete; narrow the account root")
+	}
+	var folder *teraFile
+	for i := range listing.files {
+		if listing.files[i].ID == fileID && listing.files[i].IsDir == 1 {
+			folder = &listing.files[i]
+		}
+		if listing.files[i].Name == name && listing.files[i].ID != fileID {
+			return errors.New("A folder with that name already exists")
+		}
+	}
+	if folder == nil {
+		return errors.New("Folder is no longer in the account root")
+	}
+	if folder.Name == name {
+		return nil
+	}
+	session, err := t.store.teraSession(ctx, t.key, accountID)
+	if err != nil {
+		return err
+	}
+	operation, cancel := context.WithTimeout(ctx, 30*time.Second)
+	if err := t.provider.renameFolder(operation, session, folder.Path, name); err != nil {
+		cancel()
+		return err
+	}
+	cancel()
+	verifyCtx, stop := context.WithTimeout(ctx, 3*time.Minute)
+	defer stop()
+	files, complete, err := t.provider.listRoot(verifyCtx, session, listing.root, 100)
+	if err != nil {
+		return err
+	}
+	if !complete {
+		return errors.New("Rename was submitted but the folder listing is incomplete; refresh to verify")
+	}
+	for _, item := range files {
+		if item.ID == fileID && item.Name == name && item.Path == path.Join(listing.root, name) {
+			return nil
+		}
+	}
+	return errors.New("TeraBox accepted rename but the new name could not be verified; refresh the folder list")
+}
+
+func (t *teraService) copyDriveFolders(ctx context.Context, sourceID int, fileIDs []int64) (teraDriveResult, error) {
+	result := teraDriveResult{SourceAccount: sourceID, TargetAccount: 3 - sourceID, Copied: []string{}}
+	if sourceID < 1 || sourceID > 2 || len(fileIDs) == 0 || len(fileIDs) > 20 {
+		return result, errors.New("Select 1–20 folders from one account")
+	}
+	source, err := t.rootNames(ctx, sourceID, 0)
+	if err != nil {
+		return result, err
+	}
+	target, err := t.rootNames(ctx, 3-sourceID, 0)
+	if err != nil {
+		return result, err
+	}
+	if !source.complete || !target.complete {
+		return result, errors.New("Folder listing is incomplete; narrow both account roots")
+	}
+	sourceSession, err := t.store.teraSession(ctx, t.key, sourceID)
+	if err != nil {
+		return result, err
+	}
+	targetSession, err := t.store.teraSession(ctx, t.key, 3-sourceID)
+	if err != nil {
+		return result, err
+	}
+	if targetSession.BDSToken == "" || targetSession.JSToken == "" {
+		return result, errors.New("Reconnect the destination TeraBox account with bdstoken and jsToken to copy folders")
+	}
+	byID := map[int64]teraFile{}
+	targetNames := map[string]bool{}
+	for _, f := range source.files {
+		if f.IsDir == 1 {
+			byID[f.ID] = f
+		}
+	}
+	for _, f := range target.files {
+		targetNames[f.Name] = true
+	}
+	seen := map[int64]bool{}
+	for _, id := range fileIDs {
+		if seen[id] || byID[id].ID == 0 {
+			return result, errors.New("Selection contains a duplicate or missing folder")
+		}
+		seen[id] = true
+		if targetNames[byID[id].Name] {
+			return result, fmt.Errorf("Destination already contains %q", byID[id].Name)
+		}
+	}
+	for _, id := range fileIDs {
+		folder := byID[id]
+		operation, cancel := context.WithTimeout(ctx, 90*time.Second)
+		link, stepErr := t.provider.shareFolder(operation, sourceSession, folder.Path, 7)
+		if stepErr == nil {
+			var shareID, owner, sharedID int64
+			shareID, owner, sharedID, stepErr = t.provider.sharedFolder(operation, targetSession, link, folder.Name)
+			if stepErr == nil {
+				stepErr = t.provider.transferFolder(operation, targetSession, shareID, owner, sharedID, target.root)
+			}
+		}
+		cancel()
+		if stepErr != nil {
+			return result, fmt.Errorf("%s: %w", folder.Name, stepErr)
+		}
+		verified := false
+		for attempt := 0; attempt < 3 && !verified; attempt++ {
+			if attempt > 0 {
+				select {
+				case <-ctx.Done():
+					return result, ctx.Err()
+				case <-time.After(time.Second):
+				}
+			}
+			checkCtx, stop := context.WithTimeout(ctx, 3*time.Minute)
+			files, complete, listErr := t.provider.listRoot(checkCtx, targetSession, target.root, 100)
+			stop()
+			if listErr != nil {
+				return result, fmt.Errorf("%s: transfer submitted, but destination verification failed: %w", folder.Name, listErr)
+			}
+			if !complete {
+				return result, fmt.Errorf("%s: transfer submitted, but destination listing is incomplete", folder.Name)
+			}
+			for _, item := range files {
+				if item.IsDir == 1 && item.Name == folder.Name {
+					verified = true
+					break
+				}
+			}
+		}
+		if !verified {
+			return result, fmt.Errorf("%s: transfer submitted but the folder is not visible yet; refresh both accounts before retrying", folder.Name)
+		}
+		result.Copied = append(result.Copied, folder.Name)
+	}
+	return result, nil
+}

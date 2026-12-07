@@ -145,6 +145,52 @@ func registerTeraBox(admin *gin.RouterGroup, store *Store, key string, sheet *Sh
 		}
 		c.JSON(200, names)
 	})
+	admin.POST("/terabox/drive/rename", func(c *gin.Context) {
+		if !exclusive(c) {
+			return
+		}
+		defer func() { <-slot }()
+		var input struct {
+			AccountID int    `json:"accountId"`
+			FileID    int64  `json:"fileId"`
+			Name      string `json:"name"`
+		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 2048)
+		decoder := json.NewDecoder(c.Request.Body)
+		decoder.DisallowUnknownFields()
+		if decoder.Decode(&input) != nil || input.AccountID < 1 || input.AccountID > 2 || input.FileID <= 0 || !validTeraFolderName(input.Name) {
+			c.JSON(400, gin.H{"error": "Choose a folder and a valid new name"})
+			return
+		}
+		if err := service.renameDriveFolder(c.Request.Context(), input.AccountID, input.FileID, input.Name); err != nil {
+			c.JSON(502, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(200, gin.H{"renamed": true})
+	})
+	admin.POST("/terabox/drive/copy", func(c *gin.Context) {
+		if !exclusive(c) {
+			return
+		}
+		defer func() { <-slot }()
+		var input struct {
+			AccountID int     `json:"accountId"`
+			FileIDs   []int64 `json:"fileIds"`
+		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 2048)
+		decoder := json.NewDecoder(c.Request.Body)
+		decoder.DisallowUnknownFields()
+		if decoder.Decode(&input) != nil || input.AccountID < 1 || input.AccountID > 2 || len(input.FileIDs) == 0 || len(input.FileIDs) > 20 {
+			c.JSON(400, gin.H{"error": "Select 1–20 folders from one account"})
+			return
+		}
+		result, err := service.copyDriveFolders(c.Request.Context(), input.AccountID, input.FileIDs)
+		if err != nil {
+			c.JSON(502, gin.H{"error": err.Error(), "copied": result.Copied})
+			return
+		}
+		c.JSON(200, result)
+	})
 	admin.POST("/terabox/share-latest", func(c *gin.Context) {
 		if !exclusive(c) {
 			return

@@ -1,5 +1,13 @@
 # TeraBox private-drive import
 
+## Two-account drive workspace
+
+The back-office **TeraBox** sidebar tab shows the saved root folder of each connected account in a separate scrolling table. Each side can be swapped between account 1 and 2, and **Refresh folders** reads the current list from TeraBox. Only direct child folders are shown. Use **TeraBox auth** to connect or renew either account; the workspace reuses the encrypted sessions saved there.
+
+Select up to 20 folders on one side and choose **Copy to account 1/2**. The backend checks that both root listings are complete, that every selected folder still exists, and that the destination has no matching name. For each folder it creates a 7-day share from the source account, reads that share with the destination account, calls TeraBox `/share/transfer`, then checks for the folder in the destination root. The original remains in the source account. A transfer that TeraBox accepts but is not yet visible is reported as uncertain; refresh both sides before retrying. The destination session must include `bdstoken` and `jsToken`.
+
+The rename action changes a folder on TeraBox with `filemanager&opera=rename` and verifies its new name in a fresh listing. The source account session also needs `bdstoken` and `jsToken` for rename. No folder contents are listed or changed by these workspace operations.
+
 The back office has an **Update from TeraBox** button. Connect either of two
 TeraBox browser sessions and scan folders created or updated in the past 1–10
 days (5 days by default). Review names and groups, then confirm selected sets

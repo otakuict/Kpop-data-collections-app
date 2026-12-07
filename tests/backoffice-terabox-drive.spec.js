@@ -1,0 +1,37 @@
+const {test,expect}=require('@playwright/test');
+const office=process.env.E2E_BACKOFFICE_URL||'http://localhost:5184';
+
+test('TeraBox workspace lists both accounts, renames and copies selected folders',async({page})=>{
+ const calls=[];
+ await page.route('**/api/**',route=>{
+  const request=route.request(),path=new URL(request.url()).pathname,body=request.postData()?request.postDataJSON():null;
+  if(path==='/api/admin/session')return route.fulfill({json:{token:'test-session'}});
+  if(path==='/api/admin/status')return route.fulfill({json:{authenticated:true}});
+  if(path==='/api/admin/ingestion')return route.fulfill({json:{}});
+  if(path==='/api/sets')return route.fulfill({json:{items:[],total:0}});
+  if(path==='/api/facets')return route.fulfill({json:{total:0,ready:0,complete:0,groups:[],sources:[]}});
+  if(path==='/api/admin/terabox/accounts')return route.fulfill({json:{accounts:[{id:1,label:'First',root:'/A',configured:true},{id:2,label:'Second',root:'/B',configured:true}]}});
+  if(path==='/api/admin/terabox/names'){calls.push({path,body});return route.fulfill({json:{accountId:body.accountId,root:body.accountId===1?'/A':'/B',entries:[{fileId:body.accountId===1?11:22,name:body.accountId===1?'Album A':'Album B',path:body.accountId===1?'/A/Album A':'/B/Album B',isDir:true,modifiedAt:'2026-12-07T00:00:00Z'}],complete:true,scanned:1,warnings:[]}});}
+  if(path==='/api/admin/terabox/drive/rename'||path==='/api/admin/terabox/drive/copy'){calls.push({path,body});return route.fulfill({json:path.endsWith('copy')?{copied:['Album A'],targetAccount:2}:{renamed:true}});}
+  return route.fulfill({status:404,json:{error:'Unexpected API request'}});
+ });
+ await page.goto(office);
+ await page.getByLabel('Administrator token').fill('test-token');
+ await page.getByRole('button',{name:'Open the workspace'}).click();
+ await page.getByRole('link',{name:'TeraBox',exact:true}).click();
+ await expect(page.getByRole('region',{name:'Folders in account 1'})).toContainText('Album A');
+ await expect(page.getByRole('region',{name:'Folders in account 2'})).toContainText('Album B');
+ expect(await page.getByRole('region',{name:'Folders in account 1'}).evaluate(node=>getComputedStyle(node).overflowY)).toBe('auto');
+ expect(await page.getByRole('region',{name:'Folders in account 2'}).evaluate(node=>getComputedStyle(node).overflowY)).toBe('auto');
+ await page.getByRole('button',{name:'Rename Album A in account 1'}).click();
+ await page.getByLabel('New folder name').fill('Renamed A');
+ await page.getByRole('button',{name:'Save name'}).click();
+ expect(calls.find(call=>call.path.endsWith('rename')).body).toEqual({accountId:1,fileId:11,name:'Renamed A'});
+ await page.getByRole('checkbox',{name:'Select Album A in account 1'}).check();
+ await page.getByRole('button',{name:'Copy to account 2'}).click();
+ expect(calls.find(call=>call.path.endsWith('copy')).body).toEqual({accountId:1,fileIds:[11]});
+ await expect(page.getByRole('status')).toContainText('Source folders remain in place');
+ await page.getByLabel('Show account on left').selectOption('2');
+ await expect(page.getByRole('region',{name:'Folders in account 2'})).toContainText('Album B');
+ await expect(page.getByRole('region',{name:'Folders in account 1'})).toContainText('Album A');
+});

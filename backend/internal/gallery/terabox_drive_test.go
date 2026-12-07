@@ -1,0 +1,75 @@
+package gallery
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestTeraDriveClientUsesCorrectSessionsAndRequests(t *testing.T) {
+	var renamed, transferred bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/rest/2.0/xpan/file":
+			if r.Header.Get("Cookie") != "ndus=source" || r.URL.Query().Get("opera") != "rename" || r.URL.Query().Get("bdstoken") != "source-bds" {
+				t.Error("rename used wrong account or options")
+			}
+			_ = r.ParseForm()
+			if !strings.Contains(r.Form.Get("filelist"), `"newname":"New"`) {
+				t.Error("rename payload missing new name")
+			}
+			renamed = true
+		case "/share/list":
+			if r.Header.Get("Cookie") != "ndus=target" || r.URL.Query().Get("shorturl") != "1abc" {
+				t.Error("share listing used wrong account or link")
+			}
+			_, _ = w.Write([]byte(`{"errno":0,"shareid":41,"uk":42,"list":[{"fs_id":43,"server_filename":"New","isdir":1}]}`))
+			return
+		case "/share/transfer":
+			if r.Header.Get("Cookie") != "ndus=target" || r.URL.Query().Get("bdstoken") != "target-bds" || r.URL.Query().Get("from") != "42" {
+				t.Error("transfer used wrong account or options")
+			}
+			_ = r.ParseForm()
+			var ids []int64
+			if json.Unmarshal([]byte(r.Form.Get("fsidlist")), &ids) != nil || len(ids) != 1 || ids[0] != 43 || r.Form.Get("path") != "/Target" {
+				t.Error("transfer payload incorrect")
+			}
+			transferred = true
+		default:
+			t.Errorf("unexpected endpoint %s", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"errno":0}`))
+	}))
+	defer server.Close()
+	client := teraClient{baseURL: server.URL, client: server.Client()}
+	source := teraSession{Cookie: "ndus=source", BDSToken: "source-bds", JSToken: "source-js"}
+	target := teraSession{Cookie: "ndus=target", BDSToken: "target-bds", JSToken: "target-js"}
+	if err := client.renameFolder(context.Background(), source, "/Source/Old", "New"); err != nil {
+		t.Fatal(err)
+	}
+	shareID, owner, fileID, err := client.sharedFolder(context.Background(), target, "https://terabox.com/s/1abc", "New")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.transferFolder(context.Background(), target, shareID, owner, fileID, "/Target"); err != nil {
+		t.Fatal(err)
+	}
+	if !renamed || !transferred {
+		t.Fatal("missing rename or transfer request")
+	}
+}
+
+func TestTeraDriveRejectsInvalidNamesAndShares(t *testing.T) {
+	for _, name := range []string{"", ".", "..", "a/b", "a\\b", " spaced ", "x\n"} {
+		if validTeraFolderName(name) {
+			t.Errorf("accepted %q", name)
+		}
+	}
+	client := teraClient{}
+	if _, _, _, err := client.sharedFolder(context.Background(), teraSession{}, "https://example.com/not-a-share", "New"); err == nil {
+		t.Fatal("accepted invalid share URL")
+	}
+}
