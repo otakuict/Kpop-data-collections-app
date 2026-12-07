@@ -90,7 +90,7 @@ func TestTeraBoxShareLatestRouteRequiresAdminAndValidAccount(t *testing.T) {
 	}{
 		{`{"accountId":1}`, false, 401},
 		{`{"accountId":0}`, true, 400},
-		{`{"accountId":3}`, true, 400},
+		{`{"accountId":3}`, true, 502},
 		{`{"accountId":1,"path":"/other"}`, true, 400},
 		{`{"accountId":1,"period":30}`, true, 400},
 		{`{"accountId":1}`, true, 502},

@@ -43,14 +43,14 @@ func TestTeraBoxCredentialsAreIsolatedEncryptedAndNeverReturned(t *testing.T) {
 	}
 	defer s.Close()
 	ctx := context.Background()
-	for _, id := range []int{1, 2} {
+	for _, id := range []int{1, 2, 3} {
 		err = s.saveTeraAccount(ctx, "long-test-admin-key", teraAccount{ID: id, Label: "account", Root: "/", Cookie: "ndus=secret"}, teraSession{Cookie: "ndus=secret", BDSToken: "bds"})
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
 	accounts, err := s.teraAccounts(ctx)
-	if err != nil || len(accounts) != 2 {
+	if err != nil || len(accounts) != 3 {
 		t.Fatalf("%+v %v", accounts, err)
 	}
 	b, _ := json.Marshal(accounts)
@@ -70,6 +70,52 @@ func TestTeraBoxCredentialsAreIsolatedEncryptedAndNeverReturned(t *testing.T) {
 	}
 	if strings.Contains(stored, "secret") {
 		t.Fatal("plaintext credential stored")
+	}
+}
+
+func TestTeraBoxAccountMigrationPreservesSessionsAndAllowsMoreAccounts(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "legacy-terabox.sqlite")
+	store, err := Open(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	key := "migration-test-admin-key"
+	for _, id := range []int{1, 2} {
+		if err := store.saveTeraAccount(ctx, key, teraAccount{ID: id, Label: "Existing", Root: "/Albums"}, teraSession{Cookie: "ndus=existing"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, statement := range []string{
+		`CREATE TABLE terabox_accounts_old(id INTEGER PRIMARY KEY CHECK(id IN (1,2)),label TEXT NOT NULL,root TEXT NOT NULL,source TEXT NOT NULL DEFAULT '',nonce BLOB NOT NULL,ciphertext BLOB NOT NULL,updated_at TEXT NOT NULL)`,
+		`INSERT INTO terabox_accounts_old SELECT * FROM terabox_accounts`,
+		`DROP TABLE terabox_accounts`,
+		`ALTER TABLE terabox_accounts_old RENAME TO terabox_accounts`,
+	} {
+		if _, err := store.db.ExecContext(ctx, statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, err = Open(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	for _, id := range []int{1, 2} {
+		session, err := store.teraSession(ctx, key, id)
+		if err != nil || session.Cookie != "ndus=existing" {
+			t.Fatalf("account %d lost session: %v", id, err)
+		}
+	}
+	if err := store.saveTeraAccount(ctx, key, teraAccount{ID: 3, Label: "Third", Root: "/"}, teraSession{Cookie: "ndus=third"}); err != nil {
+		t.Fatal(err)
+	}
+	accounts, err := store.teraAccounts(ctx)
+	if err != nil || len(accounts) != 3 {
+		t.Fatalf("accounts=%+v err=%v", accounts, err)
 	}
 }
 

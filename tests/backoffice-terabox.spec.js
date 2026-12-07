@@ -183,6 +183,39 @@ test('account API host saves with its session and follows account switching',asy
  await expect(auth.getByLabel('API host')).toHaveValue('dm.terabox.com');
 });
 
+test('adds a third TeraBox account without replacing the first two',async({page})=>{
+ const {dialog}=await setup(page);
+ await dialog.getByRole('button',{name:'Close TeraBox'}).click();
+ let saved;
+ await page.route('**/api/admin/terabox/accounts/3',route=>{saved=route.request().postDataJSON();return route.fulfill({json:{saved:true}});});
+ await page.route('**/api/admin/terabox/accounts',route=>route.fulfill({json:{accounts:[
+  {id:1,label:'First drive',root:'/Albums',source:'studio'},
+  {id:2,label:'Second drive',root:'/Albums',source:'studio2'},
+  ...(saved?[{id:3,label:saved.label,root:saved.root,source:saved.source,host:saved.host}]:[]),
+ ],jevConfigured:true,sheetSyncEnabled:true}}));
+ await page.getByRole('button',{name:'TeraBox auth'}).click();
+ const auth=page.getByRole('dialog',{name:'TeraBox auth'});
+ await auth.getByRole('button',{name:'Add account'}).click();
+ await expect(auth.getByLabel('TeraBox account',{exact:true})).toHaveValue('3');
+ await auth.getByLabel('Account label').fill('TB3');
+ await auth.getByLabel('Root folder path').fill('/New');
+ await auth.getByLabel('Session Cookie').fill('ndus=third-cookie');
+ await auth.getByLabel('jsToken',{exact:true}).fill('third-js');
+ await auth.getByRole('button',{name:'Save account session'}).click();
+ await expect(auth.getByRole('status')).toContainText('Session saved securely');
+ expect(saved).toMatchObject({label:'TB3',root:'/New',cookie:'ndus=third-cookie',jsToken:'third-js'});
+ await expect(auth.getByLabel('TeraBox account',{exact:true}).locator('option')).toHaveCount(3);
+ await auth.getByLabel('TeraBox account',{exact:true}).selectOption('1');
+ await expect(auth.getByLabel('Account label')).toHaveValue('First drive');
+ await auth.getByLabel('TeraBox account',{exact:true}).selectOption('3');
+ await expect(auth.getByLabel('Account label')).toHaveValue('TB3');
+ await auth.getByRole('button',{name:'Add account'}).click();
+ await expect(auth.getByLabel('TeraBox account',{exact:true})).toHaveValue('4');
+ await auth.getByRole('button',{name:'Close TeraBox auth'}).click();
+ await page.getByRole('button',{name:'Update from TeraBox',exact:true}).click();
+ await expect(page.getByRole('dialog',{name:'Update from TeraBox'}).getByLabel('TeraBox account',{exact:true}).locator('option')).toHaveCount(3);
+});
+
 test('pasting a TeraBox cURL fills session fields and clears the pasted command',async({page})=>{
  const {dialog}=await setup(page);
  await dialog.getByRole('button',{name:'Close TeraBox'}).click();

@@ -2,14 +2,14 @@
 
 ## Two-account drive workspace
 
-The back-office **TeraBox** sidebar tab shows the saved root folder of each connected account in a separate scrolling table. Each side can be swapped between account 1 and 2, and **Refresh folders** reads the current list from TeraBox. Only direct child folders are shown. Use **TeraBox auth** to connect or renew either account; the workspace reuses the encrypted sessions saved there.
+The back-office **TeraBox** sidebar tab shows two selected accounts in separate scrolling tables. Each side can display any connected account, and **Refresh folders** reads the current list from TeraBox. Only direct child folders are shown. Use **TeraBox auth** to connect or renew accounts; the workspace reuses the encrypted sessions saved there.
 
-Select up to 20 folders on one side and choose **Copy to account 1/2**. The backend checks that both root listings are complete, that every selected folder still exists, and that the destination has no matching name. For each folder it creates a 7-day share from the source account, reads that share with the destination account, calls TeraBox `/share/transfer`, then checks for the folder in the destination root. The original remains in the source account. A transfer that TeraBox accepts but is not yet visible is reported as uncertain; refresh both sides before retrying. The destination session must include `bdstoken` and `jsToken`.
+Select up to 20 folders on one side and choose **Copy to account** on the other side. The backend checks that both root listings are complete, that every selected folder still exists, and that the destination has no matching name. For each folder it creates a 7-day share from the source account, reads that share with the destination account, calls TeraBox `/share/transfer`, then checks for the folder in the destination root. The original remains in the source account. A transfer that TeraBox accepts but is not yet visible is reported as uncertain; refresh both sides before retrying. The destination session must include `bdstoken` and `jsToken`.
 
-The rename action changes a folder on TeraBox with `filemanager&opera=rename` and verifies its new name in a fresh listing. The source account session also needs `bdstoken` and `jsToken` for rename. No folder contents are listed or changed by these workspace operations.
+The rename action changes a folder on TeraBox with `filemanager&opera=rename` and verifies its new name in a fresh listing. The source account session also needs `bdstoken` and `jsToken` for rename. The workspace lists only root entries; copying transfers the selected folders with their contents without deleting the source.
 
-The back office has an **Update from TeraBox** button. Connect either of two
-TeraBox browser sessions and scan folders created or updated in the past 1–10
+The back office has an **Update from TeraBox** button. Connect TeraBox browser
+sessions and scan folders created or updated in the past 1–10
 days (5 days by default). Review names and groups, then confirm selected sets
 into the existing Google Sheet and SQLite save flow. Scanning does not create
 gallery sets or write to Google Sheets.
@@ -18,7 +18,7 @@ gallery sets or write to Google Sheets.
 
 1. Log in to the intended account on `https://www.terabox.com` in your browser.
 2. In Developer Tools → Network, open a folder and find its `/api/list` request.
-3. In BO → **TeraBox auth**, choose slot 1 or 2. Enter a label,
+3. In BO → **TeraBox auth**, choose an existing account or click **Add account**. Enter a label,
    source/seller and absolute root folder path, such as `/` or `/Kpop`.
 4. Set **API host** to the successful request's hostname: `www.terabox.com`,
    `dm.terabox.com` or `dm.terabox.app`. Copy its complete `Cookie` header and
@@ -26,7 +26,7 @@ gallery sets or write to Google Sheets.
    Bash cURL command from the same `/api/list` request. The paste option also
    fills API host and `bdstoken` when present. Save the session. Cookie
    must include `ndus`. Reconnect after session expiry.
-5. Repeat for the other account. Open **Update from TeraBox** and choose the
+5. Repeat for any additional accounts. Open **Update from TeraBox** and choose the
    account to scan in the dropdown. Authentication fields are kept in the
    separate TeraBox auth dialog.
 6. Enter a lookback period from 1 to 10 days before scanning. The default is
@@ -34,7 +34,7 @@ gallery sets or write to Google Sheets.
 
 Session values are never returned by the API or placed in browser storage.
 They are encrypted with AES-GCM in `terabox_accounts`, using a separate key
-domain derived from `ADMIN_TOKEN` and the slot ID as authenticated data. Keep
+domain derived from `ADMIN_TOKEN` and the account ID as authenticated data. Existing two-account databases are migrated without decrypting stored sessions. Keep
 `ADMIN_TOKEN` stable across restarts; changing it requires reconnecting accounts.
 Scans and imports are read-only. Each image set has a **Share TeraBox folder**
 action in the back-office table. It reads folder names directly inside the

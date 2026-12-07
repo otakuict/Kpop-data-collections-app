@@ -6,14 +6,14 @@
  let working=$state(false),message=$state(''),error=$state(''),editing=$state(null),newName=$state('');
  const selectedAccount=(id)=>accounts.find(account=>account.id===id);
  const folders=(panel)=>panel.entries.filter(entry=>entry.isDir);
- async function loadAccounts(){try{accounts=(await api('/admin/terabox/accounts')).accounts;}catch(e){error=e.message;}}
+ async function loadAccounts(){try{accounts=(await api('/admin/terabox/accounts')).accounts;const ids=accounts.map(account=>account.id);if(!ids.length){panels[0].accountId=0;panels[1].accountId=0;}else if(!ids.includes(panels[0].accountId)||!ids.includes(panels[1].accountId)){panels[0].accountId=ids[0];panels[1].accountId=ids.find(id=>id!==ids[0])||0;}}catch(e){error=e.message;}}
  async function refresh(index){
   const panel=panels[index];panel.loading=true;panel.error='';panel.selected=[];
   try{const result=await api('/admin/terabox/names',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({accountId:panel.accountId,days:0})});panel.entries=result.entries;panel.root=result.root;panel.complete=result.complete;panel.error=result.warnings.join(' ');}
   catch(e){panel.error=e.message;panel.entries=[];panel.complete=false;}
   finally{panel.loading=false;}
  }
- async function refreshBoth(){await loadAccounts();for(let i=0;i<2;i++){if(selectedAccount(panels[i].accountId))await refresh(i);}}
+ async function refreshBoth(){await loadAccounts();for(let i=0;i<2;i++){if(selectedAccount(panels[i].accountId))await refresh(i);else{panels[i].entries=[];panels[i].selected=[];panels[i].root='';}}}
  onMount(refreshBoth);
  async function changeAccount(index,value){const next=Number(value);if(panels[1-index].accountId===next){panels[1-index].accountId=panels[index].accountId;panels[1-index].entries=[];panels[1-index].selected=[];panels[1-index].error='';await refresh(1-index);}panels[index].accountId=next;panels[index].entries=[];panels[index].selected=[];panels[index].error='';if(selectedAccount(next))await refresh(index);}
  function toggle(panel,id,checked){panel.selected=checked?[...panel.selected,id]:panel.selected.filter(value=>value!==id);}
@@ -23,7 +23,7 @@
   catch(e){error=e.message;}finally{working=false;}
  }
  async function copy(index){const panel=panels[index];if(!panel.selected.length||working)return;working=true;error='';message='';
-  try{const result=await api('/admin/terabox/drive/copy',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({accountId:panel.accountId,fileIds:panel.selected})});message=`Copied ${result.copied.length} folder${result.copied.length===1?'':'s'} to ${selectedAccount(result.targetAccount)?.label||`Account ${result.targetAccount}`}. Source folders remain in place.`;await refreshBoth();}
+  try{const result=await api('/admin/terabox/drive/copy',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({accountId:panel.accountId,targetAccountId:panels[1-index].accountId,fileIds:panel.selected})});message=`Copied ${result.copied.length} folder${result.copied.length===1?'':'s'} to ${selectedAccount(result.targetAccount)?.label||`Account ${result.targetAccount}`}. Source folders remain in place.`;await refreshBoth();}
   catch(e){error=e.message;await refreshBoth();}finally{working=false;}
  }
 </script>
@@ -36,8 +36,8 @@
  <div class="drive-columns">
   {#each panels as panel,index}
    <section class="drive-panel" aria-label={`TeraBox account ${index+1}`}>
-    <div class="panel-head"><div><span class="section-number">ACCOUNT {index+1}</span><h2>{selectedAccount(panel.accountId)?.label||'Not connected'}</h2></div><button class="icon-btn" onclick={()=>refresh(index)} disabled={working||panel.loading||!selectedAccount(panel.accountId)} aria-label={`Refresh account ${index+1}`}><RefreshCw size={17} class={panel.loading?'spin':''}/></button></div>
-    <label class="account-select">Show account<select aria-label={`Show account on ${index===0?'left':'right'}`} value={panel.accountId} onchange={event=>changeAccount(index,event.currentTarget.value)} disabled={working||panel.loading}><option value="1">Account 1 — {selectedAccount(1)?.label||'not connected'}</option><option value="2">Account 2 — {selectedAccount(2)?.label||'not connected'}</option></select></label>
+    <div class="panel-head"><div><span class="section-number">ACCOUNT {panel.accountId||'—'}</span><h2>{selectedAccount(panel.accountId)?.label||'Not connected'}</h2></div><button class="icon-btn" onclick={()=>refresh(index)} disabled={working||panel.loading||!selectedAccount(panel.accountId)} aria-label={`Refresh account ${panel.accountId}`}><RefreshCw size={17} class={panel.loading?'spin':''}/></button></div>
+    <label class="account-select">Show account<select aria-label={`Show account on ${index===0?'left':'right'}`} value={panel.accountId} onchange={event=>changeAccount(index,event.currentTarget.value)} disabled={working||panel.loading}>{#if panel.accountId===0}<option value={0}>{accounts.length?'Connect another account':'No account connected'}</option>{/if}{#each accounts as account}<option value={account.id}>Account {account.id} — {account.label}</option>{/each}</select></label>
     <p class="drive-root">Root: <code>{panel.root||selectedAccount(panel.accountId)?.root||'Connect account first'}</code></p>
     {#if panel.error}<p class="alert error" role="alert">{panel.error}</p>{/if}
     <div class="folder-scroll" role="region" aria-label={`Folders in account ${panel.accountId}`}>
@@ -48,7 +48,7 @@
       {:else}{#each folders(panel) as entry (entry.fileId)}<tr><td><input type="checkbox" aria-label={`Select ${entry.name} in account ${panel.accountId}`} checked={panel.selected.includes(entry.fileId)} onchange={event=>toggle(panel,entry.fileId,event.currentTarget.checked)} disabled={working||!panel.complete}/></td><td class="folder-name"><Folder size={15}/><span title={entry.path}>{entry.name}</span></td><td class="folder-date">{entry.modifiedAt?new Date(entry.modifiedAt).toLocaleDateString('en-GB',{timeZone:'Asia/Bangkok'}):'—'}</td><td><button class="icon-btn" aria-label={`Rename ${entry.name} in account ${panel.accountId}`} title="Rename on TeraBox" onclick={()=>beginRename(panel,entry)} disabled={working||!panel.complete}><Pencil size={15}/></button></td></tr>{/each}{/if}
      </tbody></table>
     </div>
-    <div class="panel-foot"><span>{folders(panel).length} folders · {panel.selected.length} selected{panel.complete?'':' · partial list'}</span><button class="primary" onclick={()=>copy(index)} disabled={working||panel.loading||!panel.complete||!panel.selected.length||panel.selected.length>20||!selectedAccount(3-panel.accountId)}>{#if index===0}<ArrowRight size={16}/>{:else}<ArrowLeft size={16}/>{/if} Copy to account {3-panel.accountId}</button></div>
+    <div class="panel-foot"><span>{folders(panel).length} folders · {panel.selected.length} selected{panel.complete?'':' · partial list'}</span><button class="primary" onclick={()=>copy(index)} disabled={working||panel.loading||!panel.complete||!panel.selected.length||panel.selected.length>20||!selectedAccount(panels[1-index].accountId)}>{#if index===0}<ArrowRight size={16}/>{:else}<ArrowLeft size={16}/>{/if} Copy to account {panels[1-index].accountId||'—'}</button></div>
    </section>
   {/each}
  </div>

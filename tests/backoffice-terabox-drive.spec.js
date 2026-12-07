@@ -10,9 +10,9 @@ test('TeraBox workspace lists both accounts, renames and copies selected folders
   if(path==='/api/admin/ingestion')return route.fulfill({json:{}});
   if(path==='/api/sets')return route.fulfill({json:{items:[],total:0}});
   if(path==='/api/facets')return route.fulfill({json:{total:0,ready:0,complete:0,groups:[],sources:[]}});
-  if(path==='/api/admin/terabox/accounts')return route.fulfill({json:{accounts:[{id:1,label:'First',root:'/A',configured:true},{id:2,label:'Second',root:'/B',configured:true}]}});
-  if(path==='/api/admin/terabox/names'){calls.push({path,body});return route.fulfill({json:{accountId:body.accountId,root:body.accountId===1?'/A':'/B',entries:[{fileId:body.accountId===1?11:22,name:body.accountId===1?'Album A':'Album B',path:body.accountId===1?'/A/Album A':'/B/Album B',isDir:true,modifiedAt:'2026-12-07T00:00:00Z'}],complete:true,scanned:1,warnings:[]}});}
-  if(path==='/api/admin/terabox/drive/rename'||path==='/api/admin/terabox/drive/copy'){calls.push({path,body});return route.fulfill({json:path.endsWith('copy')?{copied:['Album A'],targetAccount:2}:{renamed:true}});}
+  if(path==='/api/admin/terabox/accounts')return route.fulfill({json:{accounts:[{id:1,label:'First',root:'/A',configured:true},{id:2,label:'Second',root:'/B',configured:true},{id:3,label:'Third',root:'/C',configured:true}]}});
+  if(path==='/api/admin/terabox/names'){calls.push({path,body});const id=body.accountId;return route.fulfill({json:{accountId:id,root:['','/A','/B','/C'][id],entries:[{fileId:id*11,name:`Album ${' ABC'[id]}`,path:`/${' ABC'[id]}/Album ${' ABC'[id]}`,isDir:true,modifiedAt:'2026-12-07T00:00:00Z'}],complete:true,scanned:1,warnings:[]}});}
+  if(path==='/api/admin/terabox/drive/rename'||path==='/api/admin/terabox/drive/copy'){calls.push({path,body});return route.fulfill({json:path.endsWith('copy')?{copied:['Album A'],targetAccount:body.targetAccountId}:{renamed:true}});}
   return route.fulfill({status:404,json:{error:'Unexpected API request'}});
  });
  await page.goto(office);
@@ -29,9 +29,14 @@ test('TeraBox workspace lists both accounts, renames and copies selected folders
  expect(calls.find(call=>call.path.endsWith('rename')).body).toEqual({accountId:1,fileId:11,name:'Renamed A'});
  await page.getByRole('checkbox',{name:'Select Album A in account 1'}).check();
  await page.getByRole('button',{name:'Copy to account 2'}).click();
- expect(calls.find(call=>call.path.endsWith('copy')).body).toEqual({accountId:1,fileIds:[11]});
+ expect(calls.find(call=>call.path.endsWith('copy')).body).toEqual({accountId:1,targetAccountId:2,fileIds:[11]});
  await expect(page.getByRole('status')).toContainText('Source folders remain in place');
- await page.getByLabel('Show account on left').selectOption('2');
- await expect(page.getByRole('region',{name:'Folders in account 2'})).toContainText('Album B');
+ await page.getByLabel('Show account on right').selectOption('3');
+ await expect(page.getByRole('region',{name:'Folders in account 3'})).toContainText('Album C');
+ await page.getByRole('checkbox',{name:'Select Album A in account 1'}).check();
+ await page.getByRole('button',{name:'Copy to account 3'}).click();
+ expect(calls.filter(call=>call.path.endsWith('copy')).at(-1).body).toEqual({accountId:1,targetAccountId:3,fileIds:[11]});
+ await page.getByLabel('Show account on left').selectOption('3');
+ await expect(page.getByRole('region',{name:'Folders in account 3'})).toContainText('Album C');
  await expect(page.getByRole('region',{name:'Folders in account 1'})).toContainText('Album A');
 });

@@ -43,8 +43,8 @@ type teraRootListing struct {
 
 func (t *teraService) rootNames(ctx context.Context, accountID, days int) (teraRootListing, error) {
 	result := teraRootListing{files: []teraFile{}, warnings: []string{}}
-	if accountID < 1 || accountID > 2 {
-		return result, errors.New("Choose account 1 or 2")
+	if accountID < 1 {
+		return result, errors.New("Choose a valid account")
 	}
 	if days < 0 || days > 10 {
 		return result, errors.New("Choose all dates or a lookback period from 1 to 10 days")

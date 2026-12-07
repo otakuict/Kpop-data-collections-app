@@ -37,7 +37,7 @@
  function modal(node){node.showModal();return {destroy(){node.close();}};}
  async function load(){
   const [a,g]=await Promise.all([api('/admin/terabox/accounts'),api('/admin/artists')]);
-  accounts=a.accounts;groups=g.groups;sheetEnabled=a.sheetSyncEnabled;jevConfigured=a.jevConfigured;
+  accounts=a.accounts;if(!accounts.some(account=>account.id===accountID))accountID=accounts[0]?.id||1;groups=g.groups;sheetEnabled=a.sheetSyncEnabled;jevConfigured=a.jevConfigured;
  }
  onMount(()=>{working=true;load().then(changeAccount).catch(e=>error=e.message).finally(()=>working=false);return clearDuplicateChecks;});
  function changeAccount(){
@@ -98,7 +98,7 @@
   <button class="icon-btn" aria-label="Close TeraBox" disabled={working} onclick={onclose}><X size={20}/></button>
  </div>
  <div class="tera-toolbar">
-  <label>TeraBox account<select aria-label="TeraBox account" bind:value={accountID} onchange={changeAccount} disabled={working}><option value={1}>{accounts.find(a=>a.id===1)?.label||'Account 1 — not connected'}</option><option value={2}>{accounts.find(a=>a.id===2)?.label||'Account 2 — not connected'}</option></select></label>
+  <label>TeraBox account<select aria-label="TeraBox account" bind:value={accountID} onchange={changeAccount} disabled={working}>{#if !accounts.length}<option value={1}>No account connected</option>{/if}{#each accounts as account}<option value={account.id}>{account.label}</option>{/each}</select></label>
   <label class="lookback-days">Look back (days)<input type="number" min="1" max="10" step="1" bind:value={lookbackDays} disabled={working} required/></label>
   <button class="primary" disabled={working||!selectedAccount||!validLookback} onclick={scan}>{#if working}<LoaderCircle size={16} class="spin"/>{:else}<RefreshCw size={16}/>{/if}{working?'Working…':validLookback?`Scan last ${lookbackDays} ${lookbackDays===1?'day':'days'}`:'Scan TeraBox'}</button>
   <button class="primary secondary" disabled={working} onclick={()=>namesOpen=true}>Get TeraBox names</button>

@@ -34,7 +34,7 @@
  <p class="review-note">View original folder and file names directly inside the saved root folder, including ZIP files. Subfolder contents are not read. Nothing is imported.</p>
  <form onsubmit={getNames}>
   <div class="names-controls">
-   <label>Names account<select aria-label="Names account" bind:value={accountID} onchange={clearResults} disabled={loading}><option value={1}>{accounts.find(a=>a.id===1)?.label||'Account 1 — not connected'}</option><option value={2}>{accounts.find(a=>a.id===2)?.label||'Account 2 — not connected'}</option></select></label>
+   <label>Names account<select aria-label="Names account" bind:value={accountID} onchange={clearResults} disabled={loading}>{#if !accounts.length}<option value={1}>No account connected</option>{/if}{#each accounts as account}<option value={account.id}>{account.label}</option>{/each}</select></label>
    <label>Look back (days)<input type="number" min="1" max="10" step="1" bind:value={days} oninput={clearResults} disabled={loading||allDates} required={!allDates}/></label>
    <button class="primary" disabled={loading||!account||account.configured===false||!validDays}>{#if loading}<LoaderCircle size={16} class="spin"/>{:else}<List size={16}/>{/if}{loading?'Getting names…':'Get names'}</button>
   </div>

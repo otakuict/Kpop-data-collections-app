@@ -92,8 +92,8 @@ func registerTeraBox(admin *gin.RouterGroup, store *Store, key string, sheet *Sh
 		}
 		defer func() { <-slot }()
 		id, err := strconv.Atoi(c.Param("account"))
-		if err != nil || id < 1 || id > 2 {
-			c.JSON(400, gin.H{"error": "Account must be 1 or 2"})
+		if err != nil || id < 1 {
+			c.JSON(400, gin.H{"error": "Choose a valid account"})
 			return
 		}
 		var input struct {
@@ -125,8 +125,8 @@ func registerTeraBox(admin *gin.RouterGroup, store *Store, key string, sheet *Sh
 			Days      int `json:"days"`
 		}
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1024)
-		if c.ShouldBindJSON(&input) != nil || input.AccountID < 1 || input.AccountID > 2 {
-			c.JSON(400, gin.H{"error": "Choose account 1 or 2"})
+		if c.ShouldBindJSON(&input) != nil || input.AccountID < 1 {
+			c.JSON(400, gin.H{"error": "Choose a valid account"})
 			return
 		}
 		if input.Days < 0 || input.Days > 10 {
@@ -158,7 +158,7 @@ func registerTeraBox(admin *gin.RouterGroup, store *Store, key string, sheet *Sh
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 2048)
 		decoder := json.NewDecoder(c.Request.Body)
 		decoder.DisallowUnknownFields()
-		if decoder.Decode(&input) != nil || input.AccountID < 1 || input.AccountID > 2 || input.FileID <= 0 || !validTeraFolderName(input.Name) {
+		if decoder.Decode(&input) != nil || input.AccountID < 1 || input.FileID <= 0 || !validTeraFolderName(input.Name) {
 			c.JSON(400, gin.H{"error": "Choose a folder and a valid new name"})
 			return
 		}
@@ -174,17 +174,18 @@ func registerTeraBox(admin *gin.RouterGroup, store *Store, key string, sheet *Sh
 		}
 		defer func() { <-slot }()
 		var input struct {
-			AccountID int     `json:"accountId"`
-			FileIDs   []int64 `json:"fileIds"`
+			AccountID       int     `json:"accountId"`
+			TargetAccountID int     `json:"targetAccountId"`
+			FileIDs         []int64 `json:"fileIds"`
 		}
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 2048)
 		decoder := json.NewDecoder(c.Request.Body)
 		decoder.DisallowUnknownFields()
-		if decoder.Decode(&input) != nil || input.AccountID < 1 || input.AccountID > 2 || len(input.FileIDs) == 0 || len(input.FileIDs) > 20 {
-			c.JSON(400, gin.H{"error": "Select 1–20 folders from one account"})
+		if decoder.Decode(&input) != nil || input.AccountID < 1 || input.TargetAccountID < 1 || input.TargetAccountID == input.AccountID || len(input.FileIDs) == 0 || len(input.FileIDs) > 20 {
+			c.JSON(400, gin.H{"error": "Choose different source and destination accounts and 1–20 folders"})
 			return
 		}
-		result, err := service.copyDriveFolders(c.Request.Context(), input.AccountID, input.FileIDs)
+		result, err := service.copyDriveFolders(c.Request.Context(), input.AccountID, input.TargetAccountID, input.FileIDs)
 		if err != nil {
 			c.JSON(502, gin.H{"error": err.Error(), "copied": result.Copied})
 			return
@@ -203,8 +204,8 @@ func registerTeraBox(admin *gin.RouterGroup, store *Store, key string, sheet *Sh
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1024)
 		decoder := json.NewDecoder(c.Request.Body)
 		decoder.DisallowUnknownFields()
-		if decoder.Decode(&input) != nil || input.AccountID < 1 || input.AccountID > 2 || (input.Period != 0 && input.Period != 1 && input.Period != 7) {
-			c.JSON(400, gin.H{"error": "Choose account 1 or 2 and a share duration of 24 hours, 7 days, or forever"})
+		if decoder.Decode(&input) != nil || input.AccountID < 1 || (input.Period != 0 && input.Period != 1 && input.Period != 7) {
+			c.JSON(400, gin.H{"error": "Choose a valid account and a share duration of 24 hours, 7 days, or forever"})
 			return
 		}
 		shared, err := service.shareLatestFolder(c.Request.Context(), input.AccountID, input.Period)
@@ -260,7 +261,7 @@ func registerTeraBox(admin *gin.RouterGroup, store *Store, key string, sheet *Sh
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1024)
 		decoder := json.NewDecoder(c.Request.Body)
 		decoder.DisallowUnknownFields()
-		if decoder.Decode(&choice) != nil || choice.AccountID < 1 || choice.AccountID > 2 || choice.FileID < 1 {
+		if decoder.Decode(&choice) != nil || choice.AccountID < 1 || choice.FileID < 1 {
 			c.JSON(400, gin.H{"error": "Choose a TeraBox folder"})
 			return
 		}
@@ -281,8 +282,8 @@ func registerTeraBox(admin *gin.RouterGroup, store *Store, key string, sheet *Sh
 			Days      *int `json:"days"`
 		}
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1024)
-		if c.ShouldBindJSON(&input) != nil || input.AccountID < 1 || input.AccountID > 2 {
-			c.JSON(400, gin.H{"error": "Choose account 1 or 2"})
+		if c.ShouldBindJSON(&input) != nil || input.AccountID < 1 {
+			c.JSON(400, gin.H{"error": "Choose a valid account"})
 			return
 		}
 		days := 5
@@ -339,8 +340,8 @@ func registerTeraBox(admin *gin.RouterGroup, store *Store, key string, sheet *Sh
 			AccountID int `json:"accountId"`
 		}
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1024)
-		if c.ShouldBindJSON(&input) != nil || input.AccountID < 1 || input.AccountID > 2 {
-			c.JSON(400, gin.H{"error": "Choose account 1 or 2"})
+		if c.ShouldBindJSON(&input) != nil || input.AccountID < 1 {
+			c.JSON(400, gin.H{"error": "Choose a valid account"})
 			return
 		}
 		results, err := service.recover(c.Request.Context(), sheet, sheetActive.Load(), input.AccountID)

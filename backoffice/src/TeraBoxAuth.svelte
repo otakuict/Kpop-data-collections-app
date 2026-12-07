@@ -4,6 +4,7 @@
  import { parseTeraBoxCurl } from './teraboxCurl.js';
  let { api, onclose } = $props();
  let accounts=$state([]), accountID=$state(1), working=$state(false);
+	const nextAccountID=$derived(Math.max(0,...accounts.map(account=>account.id))+1);
  let label=$state(''), root=$state('/'), source=$state(''), host=$state('www.terabox.com');
  let cookie=$state(''), bdstoken=$state(''), jsToken=$state('');
  let error=$state(''), notice=$state('');
@@ -28,7 +29,8 @@
   }catch(e){curlError=e.message;}
  }
  async function loadAccounts(){const result=await api('/admin/terabox/accounts');accounts=result.accounts;}
- onMount(()=>{working=true;loadAccounts().then(changeAccount).catch(e=>error=e.message).finally(()=>working=false);return clearSecrets;});
+ function addAccount(){accountID=nextAccountID;changeAccount();}
+ onMount(()=>{working=true;loadAccounts().then(()=>{accountID=accounts[0]?.id||1;changeAccount();}).catch(e=>error=e.message).finally(()=>working=false);return clearSecrets;});
  async function saveAccount(event){
   event.preventDefault();working=true;error='';notice='';
   try{
@@ -41,7 +43,7 @@
 <dialog class="tera-auth-dialog" use:modal oncancel={event=>{event.preventDefault();closeAuth();}} aria-labelledby="tera-auth-title">
  <div class="editor-heading"><div><span class="eyebrow">PRIVATE DRIVE CONNECTION</span><h2 id="tera-auth-title">TeraBox auth</h2></div><button class="icon-btn" aria-label="Close TeraBox auth" disabled={working} onclick={closeAuth}><X size={20}/></button></div>
  <p class="review-note">Connect each account with its logged-in browser session. Credentials are encrypted on the backend and never shown again.</p>
- <label>TeraBox account<select aria-label="TeraBox account" bind:value={accountID} onchange={changeAccount} disabled={working}><option value={1}>{accounts.find(a=>a.id===1)?.label||'Account 1 — not connected'}</option><option value={2}>{accounts.find(a=>a.id===2)?.label||'Account 2 — not connected'}</option></select></label>
+ <div class="account-picker"><label>TeraBox account<select aria-label="TeraBox account" bind:value={accountID} onchange={changeAccount} disabled={working}>{#each accounts as account}<option value={account.id}>{account.label}</option>{/each}{#if !accounts.some(account=>account.id===accountID)}<option value={accountID}>Account {accountID} — new</option>{/if}</select></label><button type="button" class="primary secondary" onclick={addAccount} disabled={working}>Add account</button></div>
  <details><summary>How to connect an account</summary><p>Log in to TeraBox in your browser. Open Developer Tools → Network, open a folder, and select a successful <code>/api/list</code> request. Match its hostname below, then copy the complete Cookie request header and jsToken from that request. Leave bdstoken blank if absent. Do not paste these values into chat.</p></details>
  {#if error}<p class="alert error" role="alert">{error}</p>{/if}
  {#if notice}<p class="alert success" role="status">{notice}</p>{/if}
@@ -74,8 +76,9 @@
  .tera-curl-dialog form,.tera-account-form{display:grid;gap:14px}
  .tera-curl-dialog textarea{width:100%;min-height:220px;resize:vertical;padding:12px;border:1px solid #314d6b;border-radius:7px;background:#0a1423;color:#edf4fb;font:12px/1.5 ui-monospace,monospace}
  .tera-curl-trigger{justify-self:start}
+ .account-picker{display:flex;align-items:end;gap:12px}.account-picker label{flex:1}.account-picker button{min-height:40px;margin-bottom:8px;white-space:nowrap}
  .tera-account-form{margin:20px 0}.form-row{display:flex;gap:14px;flex-wrap:wrap}.form-row>label{flex:1;min-width:180px}
  label{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:#edf4fb;margin:8px 0}input,select{min-width:0;width:100%;padding:10px;border:1px solid #314d6b;border-radius:7px;background:#0a1423;color:#edf4fb}
  .review-note{color:#cedbe9;font-size:12px}details>p{font-size:13px;line-height:1.7}summary{cursor:pointer}
- @media(max-width:600px){.tera-auth-dialog,.tera-curl-dialog{padding:16px}.form-row>label{min-width:100%}}
+ @media(max-width:600px){.tera-auth-dialog,.tera-curl-dialog{padding:16px}.form-row>label{min-width:100%}.account-picker{flex-wrap:wrap}.account-picker button{width:100%;margin:0}}
 </style>

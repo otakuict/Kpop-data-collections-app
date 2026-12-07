@@ -133,7 +133,7 @@ func validTeraFolderName(name string) bool {
 }
 
 func (t *teraService) renameDriveFolder(ctx context.Context, accountID int, fileID int64, name string) error {
-	if accountID < 1 || accountID > 2 || fileID <= 0 || !validTeraFolderName(name) {
+	if accountID < 1 || fileID <= 0 || !validTeraFolderName(name) {
 		return errors.New("Choose a folder and a valid new name")
 	}
 	listing, err := t.rootNames(ctx, accountID, 0)
@@ -185,16 +185,16 @@ func (t *teraService) renameDriveFolder(ctx context.Context, accountID int, file
 	return errors.New("TeraBox accepted rename but the new name could not be verified; refresh the folder list")
 }
 
-func (t *teraService) copyDriveFolders(ctx context.Context, sourceID int, fileIDs []int64) (teraDriveResult, error) {
-	result := teraDriveResult{SourceAccount: sourceID, TargetAccount: 3 - sourceID, Copied: []string{}}
-	if sourceID < 1 || sourceID > 2 || len(fileIDs) == 0 || len(fileIDs) > 20 {
-		return result, errors.New("Select 1–20 folders from one account")
+func (t *teraService) copyDriveFolders(ctx context.Context, sourceID, targetID int, fileIDs []int64) (teraDriveResult, error) {
+	result := teraDriveResult{SourceAccount: sourceID, TargetAccount: targetID, Copied: []string{}}
+	if sourceID < 1 || targetID < 1 || sourceID == targetID || len(fileIDs) == 0 || len(fileIDs) > 20 {
+		return result, errors.New("Choose different source and destination accounts and 1–20 folders")
 	}
 	source, err := t.rootNames(ctx, sourceID, 0)
 	if err != nil {
 		return result, err
 	}
-	target, err := t.rootNames(ctx, 3-sourceID, 0)
+	target, err := t.rootNames(ctx, targetID, 0)
 	if err != nil {
 		return result, err
 	}
@@ -205,7 +205,7 @@ func (t *teraService) copyDriveFolders(ctx context.Context, sourceID int, fileID
 	if err != nil {
 		return result, err
 	}
-	targetSession, err := t.store.teraSession(ctx, t.key, 3-sourceID)
+	targetSession, err := t.store.teraSession(ctx, t.key, targetID)
 	if err != nil {
 		return result, err
 	}

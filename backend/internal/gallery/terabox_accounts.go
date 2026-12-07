@@ -30,21 +30,46 @@ type teraSession struct {
 
 func (s *Store) initTeraBox(ctx context.Context) error {
 	_, err := s.db.ExecContext(ctx, `
- CREATE TABLE IF NOT EXISTS terabox_accounts(id INTEGER PRIMARY KEY CHECK(id IN (1,2)),label TEXT NOT NULL,root TEXT NOT NULL,source TEXT NOT NULL DEFAULT '',nonce BLOB NOT NULL,ciphertext BLOB NOT NULL,updated_at TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS terabox_accounts(id INTEGER PRIMARY KEY CHECK(id > 0),label TEXT NOT NULL,root TEXT NOT NULL,source TEXT NOT NULL DEFAULT '',nonce BLOB NOT NULL,ciphertext BLOB NOT NULL,updated_at TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS artist_groups(name TEXT PRIMARY KEY,kind TEXT NOT NULL DEFAULT 'group');
  CREATE TABLE IF NOT EXISTS artist_members(id INTEGER PRIMARY KEY,group_name TEXT NOT NULL REFERENCES artist_groups(name),name TEXT NOT NULL,aliases TEXT NOT NULL DEFAULT '[]',source TEXT NOT NULL DEFAULT '',UNIQUE(group_name,name));
  CREATE TABLE IF NOT EXISTS terabox_previews(id TEXT PRIMARY KEY,account_id INTEGER NOT NULL,account_revision TEXT NOT NULL,expires_at INTEGER NOT NULL,payload TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS terabox_imports(account_id INTEGER NOT NULL,file_id INTEGER NOT NULL,state TEXT NOT NULL,set_id INTEGER,title TEXT NOT NULL,group_name TEXT NOT NULL,error TEXT NOT NULL DEFAULT '',PRIMARY KEY(account_id,file_id));
  `)
-	return err
+	if err != nil {
+		return err
+	}
+	var schema string
+	if err = s.db.QueryRowContext(ctx, "SELECT sql FROM sqlite_master WHERE type='table' AND name='terabox_accounts'").Scan(&schema); err != nil {
+		return err
+	}
+	if !strings.Contains(strings.ToLower(schema), "check(id in (1,2))") {
+		return nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, statement := range []string{
+		`CREATE TABLE terabox_accounts_new(id INTEGER PRIMARY KEY CHECK(id > 0),label TEXT NOT NULL,root TEXT NOT NULL,source TEXT NOT NULL DEFAULT '',nonce BLOB NOT NULL,ciphertext BLOB NOT NULL,updated_at TEXT NOT NULL)`,
+		`INSERT INTO terabox_accounts_new(id,label,root,source,nonce,ciphertext,updated_at) SELECT id,label,root,source,nonce,ciphertext,updated_at FROM terabox_accounts`,
+		`DROP TABLE terabox_accounts`,
+		`ALTER TABLE terabox_accounts_new RENAME TO terabox_accounts`,
+	} {
+		if _, err = tx.ExecContext(ctx, statement); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (s *Store) saveTeraAccount(ctx context.Context, key string, a teraAccount, session teraSession) error {
 	if _, err := teraBrowserOrigin(session.Host); err != nil {
 		return err
 	}
-	if a.ID < 1 || a.ID > 2 || len(strings.TrimSpace(a.Label)) == 0 || len(a.Label) > 80 || len(a.Source) > 300 || len(a.Root) > 1500 || !strings.HasPrefix(a.Root, "/") || strings.ContainsAny(a.Root, "\x00\r\n") {
-		return errors.New("Choose account 1 or 2, a label, and an absolute root folder path")
+	if a.ID < 1 || len(strings.TrimSpace(a.Label)) == 0 || len(a.Label) > 80 || len(a.Source) > 300 || len(a.Root) > 1500 || !strings.HasPrefix(a.Root, "/") || strings.ContainsAny(a.Root, "\x00\r\n") {
+		return errors.New("Choose a valid account, label, and absolute root folder path")
 	}
 	if !strings.Contains(session.Cookie, "ndus=") || len(session.Cookie) > 16000 || strings.ContainsAny(session.Cookie, "\r\n\x00") || len(session.BDSToken) > 2000 || len(session.JSToken) > 4000 {
 		return errors.New("Provide a valid TeraBox session Cookie containing ndus")
