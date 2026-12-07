@@ -40,11 +40,11 @@ func TestTeraBoxAccountStatusChecksSavedSessionWithoutReturningSecrets(t *testin
 	defer server.Close()
 	service := teraService{store: store, key: key, provider: teraClient{baseURL: server.URL, client: server.Client()}, now: time.Now}
 	valid := service.accountStatus(ctx, 1)
-	if !valid.OK || !valid.RenameReady || !valid.WriteReady || valid.Message != "Connected" {
+	if !valid.OK || !valid.RenameReady || !valid.WriteReady || valid.Message != "Folder listing works; jsToken is available for rename and copy" {
 		t.Fatalf("valid=%+v", valid)
 	}
 	renameOnly := service.accountStatus(ctx, 3)
-	if !renameOnly.OK || !renameOnly.RenameReady || renameOnly.WriteReady {
+	if !renameOnly.OK || !renameOnly.RenameReady || !renameOnly.WriteReady {
 		t.Fatalf("renameOnly=%+v", renameOnly)
 	}
 	rejected := service.accountStatus(ctx, 2)

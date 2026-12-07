@@ -63,12 +63,12 @@
  <div class="account-picker"><label>TeraBox account<select aria-label="TeraBox account" bind:value={accountID} onchange={changeAccount} disabled={working}>{#each accounts as account}<option value={account.id}>{account.label}</option>{/each}{#if !accounts.some(account=>account.id===accountID)}<option value={accountID}>Account {accountID} — new</option>{/if}</select></label><button type="button" class="primary secondary" onclick={addAccount} disabled={working}>Add account</button></div>
  <div class="account-status-heading"><strong>Connection status</strong><button type="button" class="text-btn" onclick={checkStatuses} disabled={working||checking||!accounts.length}><RefreshCw size={14}/> Check connections</button></div>
  <div class="account-status-list" aria-label="TeraBox connection status">{#each accounts as account}<div class="account-status-row"><span class="connection-dot" class:connected={statuses[account.id]?.ok===true&&statuses[account.id]?.writeReady===true} class:readonly={statuses[account.id]?.ok===true&&statuses[account.id]?.writeReady===false} class:failed={statuses[account.id]?.ok===false} role="img" aria-label={`${account.label}: ${statuses[account.id]?.ok===true?(statuses[account.id]?.writeReady?'connected':'connected with limited actions'):statuses[account.id]?.ok===false?'connection failed':'checking'}`}></span><strong>{account.label}</strong><small>{statuses[account.id]?.message||'Checking connection…'}</small></div>{/each}{#if !accounts.length}<p class="review-note">Save an account to check its connection.</p>{/if}</div>
- <details><summary>How to connect an account</summary><p>Log in to TeraBox in your browser. Open Developer Tools → Network and select a successful <code>/api/list</code> request, then Copy as cURL (bash). This fills the hostname, Cookie and jsToken. Rename can use these values. To copy folders into this account, also get bdstoken from a TeraBox file action request in Network. Do not paste these values into chat.</p></details>
+ <details><summary>How to connect an account</summary><p>Log in to TeraBox in your browser. Open Developer Tools → Network and select a successful <code>/api/list</code> request, then Copy as cURL (bash). This fills the hostname, Cookie and jsToken. Rename and cross-account copy can be attempted with these values. If you also have bdstoken from the same session, you can save it below. Do not paste these values into chat.</p></details>
  {#if error}<p class="alert error" role="alert">{error}</p>{/if}
  {#if notice}<p class="alert success" role="status">{notice}</p>{/if}
  {#if accounts.find(account=>account.id===accountID)?.configured}
   <form onsubmit={saveTokenOnly} class="tera-account-form token-only-form">
-   <strong>Add bdstoken to saved session</strong>
+   <strong>Add optional bdstoken to saved session</strong>
    <p class="review-note">Cookie, jsToken, API host and account details stay as saved.</p>
    <label>bdstoken<input type="password" autocomplete="off" bind:value={tokenOnly} maxlength="2000" required disabled={working}/></label>
    <button class="primary secondary" disabled={working}><Check size={16}/> Save bdstoken only</button>
@@ -81,7 +81,7 @@
   <label>API host<select bind:value={host} disabled={working}><option value="www.terabox.com">www.terabox.com</option><option value="dm.terabox.com">dm.terabox.com</option><option value="dm.terabox.app">dm.terabox.app</option></select><small>Use the hostname of the successful /api/list request.</small></label>
   <button type="button" class="text-btn tera-curl-trigger" disabled={working} onclick={()=>{curlInput='';curlError='';curlOpen=true;}}>Paste cURL to fill Cookie & jsToken</button>
   <label>Session Cookie<input type="password" autocomplete="off" bind:value={cookie} maxlength="16000" placeholder="Contains ndus=…" required disabled={working}/></label>
-  <div class="form-row"><label>bdstoken<input type="password" autocomplete="off" bind:value={bdstoken} maxlength="2000" disabled={working}/><small>Needed to copy folders into this account. Rename can be attempted without it.</small></label><label>jsToken<input type="password" autocomplete="off" bind:value={jsToken} maxlength="4000" disabled={working}/></label></div>
+  <div class="form-row"><label>bdstoken<input type="password" autocomplete="off" bind:value={bdstoken} maxlength="2000" disabled={working}/><small>Can be left blank; rename and copy will be attempted with jsToken.</small></label><label>jsToken<input type="password" autocomplete="off" bind:value={jsToken} maxlength="4000" disabled={working}/></label></div>
   <button class="primary secondary" disabled={working}><Check size={16}/> Save account session</button>
  </form>
 </dialog>

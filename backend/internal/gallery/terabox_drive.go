@@ -126,11 +126,21 @@ func (t teraClient) sharedFolder(ctx context.Context, session teraSession, link,
 }
 
 func (t teraClient) transferFolder(ctx context.Context, session teraSession, shareID, owner, fileID int64, destination string) error {
-	if session.BDSToken == "" || session.JSToken == "" {
-		return fmt.Errorf("%w: reconnect the destination account with bdstoken and jsToken to copy folders", errTeraWriteCredentials)
+	if session.JSToken == "" {
+		return fmt.Errorf("%w: reconnect the destination account with jsToken to copy folders", errTeraWriteCredentials)
 	}
 	ids, _ := json.Marshal([]int64{fileID})
-	_, err := t.browserJSON(ctx, session, http.MethodPost, "/share/transfer", url.Values{"shareid": {strconv.FormatInt(shareID, 10)}, "from": {strconv.FormatInt(owner, 10)}, "ondup": {"newcopy"}, "jsToken": {session.JSToken}, "bdstoken": {session.BDSToken}}, url.Values{"fsidlist": {string(ids)}, "path": {destination}})
+	query := url.Values{"shareid": {strconv.FormatInt(shareID, 10)}, "from": {strconv.FormatInt(owner, 10)}, "ondup": {"newcopy"}, "jsToken": {session.JSToken}}
+	if session.BDSToken != "" {
+		query.Set("bdstoken", session.BDSToken)
+	} else {
+		query.Set("app_id", "250528")
+		query.Set("web", "1")
+		query.Set("channel", "dubox")
+		query.Set("clienttype", "0")
+		query.Set("async", "1")
+	}
+	_, err := t.browserJSON(ctx, session, http.MethodPost, "/share/transfer", query, url.Values{"fsidlist": {string(ids)}, "path": {destination}})
 	return err
 }
 
@@ -215,8 +225,8 @@ func (t *teraService) copyDriveFolders(ctx context.Context, sourceID, targetID i
 	if err != nil {
 		return result, err
 	}
-	if targetSession.BDSToken == "" || targetSession.JSToken == "" {
-		return result, fmt.Errorf("%w: reconnect the destination account with bdstoken and jsToken to copy folders", errTeraWriteCredentials)
+	if targetSession.JSToken == "" {
+		return result, fmt.Errorf("%w: reconnect the destination account with jsToken to copy folders", errTeraWriteCredentials)
 	}
 	byID := map[int64]teraFile{}
 	targetNames := map[string]bool{}

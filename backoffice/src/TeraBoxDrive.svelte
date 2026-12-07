@@ -24,7 +24,7 @@
   try{await api('/admin/terabox/drive/rename',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...editing,name:newName})});message=`Renamed folder to “${newName}”.`;const accountId=editing.accountId;editing=null;for(let i=0;i<2;i++)if(panels[i].accountId===accountId)await refresh(i);}
   catch(e){error=e.message;}finally{working=false;}
  }
- async function copy(index){const panel=panels[index];if(!panel.selected.length||working)return;if(writeStatus[panels[1-index].accountId]===false){error=`${selectedAccount(panels[1-index].accountId)?.label||'Destination account'} can list folders but cannot receive copies yet. Open TeraBox auth and reconnect it with bdstoken and jsToken.`;return;}working=true;error='';message='';
+ async function copy(index){const panel=panels[index];if(!panel.selected.length||working)return;if(writeStatus[panels[1-index].accountId]===false){error=`${selectedAccount(panels[1-index].accountId)?.label||'Destination account'} can list folders but cannot receive copies yet. Open TeraBox auth and reconnect it with jsToken.`;return;}working=true;error='';message='';
   try{const result=await api('/admin/terabox/drive/copy',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({accountId:panel.accountId,targetAccountId:panels[1-index].accountId,fileIds:panel.selected})});message=`Copied ${result.copied.length} folder${result.copied.length===1?'':'s'} to ${selectedAccount(result.targetAccount)?.label||`Account ${result.targetAccount}`}. Source folders remain in place.`;await refreshBoth();}
   catch(e){error=e.message;await refreshBoth();}finally{working=false;}
  }
@@ -39,7 +39,7 @@
   {#each panels as panel,index}
    <section class="drive-panel" aria-label={`TeraBox account ${index+1}`}>
     <div class="panel-head"><div><span class="section-number">ACCOUNT {panel.accountId||'—'}</span><h2><span class="connection-dot" class:connected={panel.connection==='ok'&&writeStatus[panel.accountId]!==false} class:readonly={panel.connection==='ok'&&writeStatus[panel.accountId]===false} class:failed={panel.connection==='error'} role="img" aria-label={`Account ${panel.accountId} ${panel.connection==='ok'?(writeStatus[panel.accountId]===false?'connected with limited actions':'connected'):panel.connection==='error'?'connection failed':'checking'}`}></span>{selectedAccount(panel.accountId)?.label||'Not connected'}</h2></div><button class="icon-btn" onclick={()=>refresh(index)} disabled={working||panel.loading||!selectedAccount(panel.accountId)} aria-label={`Refresh account ${panel.accountId}`}><RefreshCw size={17} class={panel.loading?'spin':''}/></button></div>
-    {#if panel.connection==='ok'&&writeStatus[panel.accountId]===false}<p class="drive-readonly">Folder listing works. Rename can be attempted with jsToken; copying into this account needs bdstoken.</p>{/if}
+    {#if panel.connection==='ok'&&writeStatus[panel.accountId]===false}<p class="drive-readonly">Folder listing works. Rename and copy need jsToken.</p>{/if}
     <label class="account-select">Show account<select aria-label={`Show account on ${index===0?'left':'right'}`} value={panel.accountId} onchange={event=>changeAccount(index,event.currentTarget.value)} disabled={working||panel.loading}>{#if panel.accountId===0}<option value={0}>{accounts.length?'Connect another account':'No account connected'}</option>{/if}{#each accounts as account}<option value={account.id}>Account {account.id} — {account.label}</option>{/each}</select></label>
     <p class="drive-root">Root: <code>{panel.root||selectedAccount(panel.accountId)?.root||'Connect account first'}</code></p>
     {#if panel.error}<p class="alert error" role="alert">{panel.error}</p>{/if}
@@ -55,7 +55,7 @@
    </section>
   {/each}
  </div>
- <p class="drive-note"><Check size={15}/> Copying creates a 7-day share link and saves a copy in the other account. Source folders are kept. Select up to 20 folders per operation; the destination session needs bdstoken and jsToken.</p>
+ <p class="drive-note"><Check size={15}/> Copying creates a 7-day share link and saves a copy in the other account. Source folders are kept. Select up to 20 folders per operation; the destination session needs jsToken.</p>
 </div>
 
 <style>

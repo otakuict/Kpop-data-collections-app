@@ -11,7 +11,7 @@ import (
 )
 
 func TestTeraDriveClientUsesCorrectSessionsAndRequests(t *testing.T) {
-	var renamed, renamedWithoutBDS, transferred bool
+	var renamed, renamedWithoutBDS, transferred, transferredWithoutBDS bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/rest/2.0/xpan/file":
@@ -39,15 +39,25 @@ func TestTeraDriveClientUsesCorrectSessionsAndRequests(t *testing.T) {
 			_, _ = w.Write([]byte(`{"errno":0,"shareid":41,"uk":42,"list":[{"fs_id":43,"server_filename":"New","isdir":1}]}`))
 			return
 		case "/share/transfer":
-			if r.Header.Get("Cookie") != "ndus=target" || r.URL.Query().Get("bdstoken") != "target-bds" || r.URL.Query().Get("from") != "42" {
+			if r.Header.Get("Cookie") != "ndus=target" || r.URL.Query().Get("from") != "42" || r.URL.Query().Get("jsToken") != "target-js" {
 				t.Error("transfer used wrong account or options")
+			}
+			if r.URL.Query().Has("bdstoken") {
+				if r.URL.Query().Get("bdstoken") != "target-bds" {
+					t.Error("transfer has wrong bdstoken")
+				}
+				transferred = true
+			} else {
+				if r.URL.Query().Get("app_id") != "250528" || r.URL.Query().Get("async") != "1" {
+					t.Error("transfer without bdstoken has incorrect query")
+				}
+				transferredWithoutBDS = true
 			}
 			_ = r.ParseForm()
 			var ids []int64
 			if json.Unmarshal([]byte(r.Form.Get("fsidlist")), &ids) != nil || len(ids) != 1 || ids[0] != 43 || r.Form.Get("path") != "/Target" {
 				t.Error("transfer payload incorrect")
 			}
-			transferred = true
 		default:
 			t.Errorf("unexpected endpoint %s", r.URL.Path)
 		}
@@ -70,7 +80,11 @@ func TestTeraDriveClientUsesCorrectSessionsAndRequests(t *testing.T) {
 	if err := client.transferFolder(context.Background(), target, shareID, owner, fileID, "/Target"); err != nil {
 		t.Fatal(err)
 	}
-	if !renamed || !renamedWithoutBDS || !transferred {
+	target.BDSToken = ""
+	if err := client.transferFolder(context.Background(), target, shareID, owner, fileID, "/Target"); err != nil {
+		t.Fatal(err)
+	}
+	if !renamed || !renamedWithoutBDS || !transferred || !transferredWithoutBDS {
 		t.Fatal("missing rename or transfer request")
 	}
 }
@@ -83,6 +97,9 @@ func TestTeraDriveRejectsInvalidNamesAndShares(t *testing.T) {
 	}
 	client := teraClient{}
 	if err := client.renameFolder(context.Background(), teraSession{Cookie: "ndus=read-only"}, "/Old", "New"); !errors.Is(err, errTeraWriteCredentials) {
+		t.Fatalf("missing jsToken should be a write credentials error, got %v", err)
+	}
+	if err := client.transferFolder(context.Background(), teraSession{Cookie: "ndus=read-only"}, 1, 2, 3, "/"); !errors.Is(err, errTeraWriteCredentials) {
 		t.Fatalf("missing jsToken should be a write credentials error, got %v", err)
 	}
 	if _, _, _, err := client.sharedFolder(context.Background(), teraSession{}, "https://example.com/not-a-share", "New"); err == nil {

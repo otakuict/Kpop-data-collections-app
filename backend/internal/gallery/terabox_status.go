@@ -46,13 +46,11 @@ func (t *teraService) accountStatus(ctx context.Context, accountID int) teraAcco
 	}
 	result.OK = true
 	result.RenameReady = session.JSToken != ""
-	result.WriteReady = session.BDSToken != "" && session.JSToken != ""
+	result.WriteReady = session.JSToken != ""
 	if result.WriteReady {
-		result.Message = "Connected"
-	} else if result.RenameReady {
-		result.Message = "Folder listing works; rename can be attempted with jsToken. Copying into this account needs bdstoken"
+		result.Message = "Folder listing works; jsToken is available for rename and copy"
 	} else {
-		result.Message = "Folder listing works; jsToken is needed for rename and jsToken plus bdstoken for copy"
+		result.Message = "Folder listing works; jsToken is needed for rename and copy"
 	}
 	return result
 }
