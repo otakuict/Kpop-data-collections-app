@@ -22,6 +22,10 @@ type teraDriveResult struct {
 
 var errTeraWriteCredentials = errors.New("TeraBox write credentials are missing")
 
+type teraAPIError struct{ errno int }
+
+func (e *teraAPIError) Error() string { return fmt.Sprintf("TeraBox error %d", e.errno) }
+
 func (t teraClient) requestOrigin(session teraSession) (string, error) {
 	if session.Host != "" {
 		return teraBrowserOrigin(session.Host)
@@ -80,7 +84,7 @@ func (t teraClient) browserJSON(ctx context.Context, session teraSession, method
 		return nil, &teraSessionError{}
 	}
 	if errno != 0 {
-		return nil, fmt.Errorf("TeraBox error %d", errno)
+		return nil, &teraAPIError{errno: errno}
 	}
 	return result, nil
 }
@@ -109,8 +113,26 @@ func (t teraClient) sharedFolder(ctx context.Context, session teraSession, link,
 	if err != nil || !strings.HasPrefix(parsed.Path, "/s/") {
 		return 0, 0, 0, errors.New("Invalid TeraBox share link")
 	}
-	short := strings.TrimPrefix(parsed.Path, "/s/")
-	result, err := t.browserJSON(ctx, session, http.MethodGet, "/share/list", url.Values{"shorturl": {short}, "root": {"1"}, "page": {"1"}, "jsToken": {session.JSToken}}, nil)
+	short := strings.TrimPrefix(strings.TrimPrefix(parsed.Path, "/s/"), "1")
+	if short == "" {
+		return 0, 0, 0, errors.New("Invalid TeraBox share link")
+	}
+	query := url.Values{"shorturl": {short}, "root": {"1"}, "page": {"1"}, "num": {"20000"}, "dir": {""}, "by": {"name"}, "order": {"asc"}, "app_id": {"250528"}, "web": {"1"}, "channel": {"dubox"}, "clienttype": {"0"}, "jsToken": {session.JSToken}}
+	var result map[string]json.RawMessage
+	for attempt := 0; attempt < 4; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return 0, 0, 0, ctx.Err()
+			case <-time.After(time.Second):
+			}
+		}
+		result, err = t.browserJSON(ctx, session, http.MethodGet, "/share/list", query, nil)
+		var apiErr *teraAPIError
+		if !errors.As(err, &apiErr) || apiErr.errno != 105 {
+			break
+		}
+	}
 	if err != nil {
 		return 0, 0, 0, err
 	}

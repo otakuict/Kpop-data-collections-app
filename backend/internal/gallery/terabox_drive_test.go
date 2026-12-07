@@ -12,6 +12,7 @@ import (
 
 func TestTeraDriveClientUsesCorrectSessionsAndRequests(t *testing.T) {
 	var renamed, renamedWithoutBDS, transferred, transferredWithoutBDS bool
+	var sharedListAttempts int
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/rest/2.0/xpan/file":
@@ -33,8 +34,13 @@ func TestTeraDriveClientUsesCorrectSessionsAndRequests(t *testing.T) {
 			}
 			renamedWithoutBDS = true
 		case "/share/list":
-			if r.Header.Get("Cookie") != "ndus=target" || r.URL.Query().Get("shorturl") != "1abc" {
+			if r.Header.Get("Cookie") != "ndus=target" || r.URL.Query().Get("shorturl") != "abc" || r.URL.Query().Get("app_id") != "250528" || r.URL.Query().Get("root") != "1" {
 				t.Error("share listing used wrong account or link")
+			}
+			sharedListAttempts++
+			if sharedListAttempts == 1 {
+				_, _ = w.Write([]byte(`{"errno":105}`))
+				return
 			}
 			_, _ = w.Write([]byte(`{"errno":0,"shareid":41,"uk":42,"list":[{"fs_id":43,"server_filename":"New","isdir":1}]}`))
 			return
@@ -84,7 +90,7 @@ func TestTeraDriveClientUsesCorrectSessionsAndRequests(t *testing.T) {
 	if err := client.transferFolder(context.Background(), target, shareID, owner, fileID, "/Target"); err != nil {
 		t.Fatal(err)
 	}
-	if !renamed || !renamedWithoutBDS || !transferred || !transferredWithoutBDS {
+	if !renamed || !renamedWithoutBDS || !transferred || !transferredWithoutBDS || sharedListAttempts != 2 {
 		t.Fatal("missing rename or transfer request")
 	}
 }

@@ -233,6 +233,11 @@ func registerTeraBox(admin *gin.RouterGroup, store *Store, key string, sheet *Sh
 				c.JSON(422, gin.H{"error": err.Error(), "code": "TERABOX_WRITE_CREDENTIALS_MISSING", "copied": result.Copied})
 				return
 			}
+			var apiErr *teraAPIError
+			if errors.As(err, &apiErr) && apiErr.errno == 105 {
+				c.JSON(422, gin.H{"error": "TeraBox could not open the new share link. Refresh both accounts before retrying.", "code": "TERABOX_SHARE_UNAVAILABLE", "copied": result.Copied})
+				return
+			}
 			c.JSON(502, gin.H{"error": err.Error(), "copied": result.Copied})
 			return
 		}
