@@ -20,6 +20,8 @@ type teraDriveResult struct {
 	Copied        []string `json:"copied"`
 }
 
+var errTeraWriteCredentials = errors.New("TeraBox write credentials are missing")
+
 func (t teraClient) requestOrigin(session teraSession) (string, error) {
 	if session.Host != "" {
 		return teraBrowserOrigin(session.Host)
@@ -85,7 +87,7 @@ func (t teraClient) browserJSON(ctx context.Context, session teraSession, method
 
 func (t teraClient) renameFolder(ctx context.Context, session teraSession, oldPath, newName string) error {
 	if session.BDSToken == "" || session.JSToken == "" {
-		return errors.New("Reconnect this TeraBox account with bdstoken and jsToken to rename folders")
+		return fmt.Errorf("%w: reconnect this account with bdstoken and jsToken to rename folders", errTeraWriteCredentials)
 	}
 	fileList, _ := json.Marshal([]map[string]string{{"path": oldPath, "newname": newName}})
 	_, err := t.browserJSON(ctx, session, http.MethodPost, "/rest/2.0/xpan/file", url.Values{"method": {"filemanager"}, "opera": {"rename"}, "bdstoken": {session.BDSToken}, "jsToken": {session.JSToken}}, url.Values{"filelist": {string(fileList)}})
@@ -121,7 +123,7 @@ func (t teraClient) sharedFolder(ctx context.Context, session teraSession, link,
 
 func (t teraClient) transferFolder(ctx context.Context, session teraSession, shareID, owner, fileID int64, destination string) error {
 	if session.BDSToken == "" || session.JSToken == "" {
-		return errors.New("Reconnect the destination TeraBox account with bdstoken and jsToken to copy folders")
+		return fmt.Errorf("%w: reconnect the destination account with bdstoken and jsToken to copy folders", errTeraWriteCredentials)
 	}
 	ids, _ := json.Marshal([]int64{fileID})
 	_, err := t.browserJSON(ctx, session, http.MethodPost, "/share/transfer", url.Values{"shareid": {strconv.FormatInt(shareID, 10)}, "from": {strconv.FormatInt(owner, 10)}, "ondup": {"newcopy"}, "jsToken": {session.JSToken}, "bdstoken": {session.BDSToken}}, url.Values{"fsidlist": {string(ids)}, "path": {destination}})
@@ -210,7 +212,7 @@ func (t *teraService) copyDriveFolders(ctx context.Context, sourceID, targetID i
 		return result, err
 	}
 	if targetSession.BDSToken == "" || targetSession.JSToken == "" {
-		return result, errors.New("Reconnect the destination TeraBox account with bdstoken and jsToken to copy folders")
+		return result, fmt.Errorf("%w: reconnect the destination account with bdstoken and jsToken to copy folders", errTeraWriteCredentials)
 	}
 	byID := map[int64]teraFile{}
 	targetNames := map[string]bool{}

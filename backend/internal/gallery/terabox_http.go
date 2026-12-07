@@ -171,6 +171,10 @@ func registerTeraBox(admin *gin.RouterGroup, store *Store, key string, sheet *Sh
 			return
 		}
 		if err := service.renameDriveFolder(c.Request.Context(), input.AccountID, input.FileID, input.Name); err != nil {
+			if errors.Is(err, errTeraWriteCredentials) {
+				c.JSON(422, gin.H{"error": err.Error(), "code": "TERABOX_WRITE_CREDENTIALS_MISSING"})
+				return
+			}
 			c.JSON(502, gin.H{"error": err.Error()})
 			return
 		}
@@ -195,6 +199,10 @@ func registerTeraBox(admin *gin.RouterGroup, store *Store, key string, sheet *Sh
 		}
 		result, err := service.copyDriveFolders(c.Request.Context(), input.AccountID, input.TargetAccountID, input.FileIDs)
 		if err != nil {
+			if errors.Is(err, errTeraWriteCredentials) {
+				c.JSON(422, gin.H{"error": err.Error(), "code": "TERABOX_WRITE_CREDENTIALS_MISSING", "copied": result.Copied})
+				return
+			}
 			c.JSON(502, gin.H{"error": err.Error(), "copied": result.Copied})
 			return
 		}

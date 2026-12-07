@@ -3,6 +3,7 @@ package gallery
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -69,6 +70,9 @@ func TestTeraDriveRejectsInvalidNamesAndShares(t *testing.T) {
 		}
 	}
 	client := teraClient{}
+	if err := client.renameFolder(context.Background(), teraSession{Cookie: "ndus=read-only", JSToken: "js"}, "/Old", "New"); !errors.Is(err, errTeraWriteCredentials) {
+		t.Fatalf("missing bdstoken should be a write credentials error, got %v", err)
+	}
 	if _, _, _, err := client.sharedFolder(context.Background(), teraSession{}, "https://example.com/not-a-share", "New"); err == nil {
 		t.Fatal("accepted invalid share URL")
 	}
