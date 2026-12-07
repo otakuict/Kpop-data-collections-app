@@ -21,6 +21,8 @@ test('TeraBox workspace lists both accounts, renames and copies selected folders
  await page.getByRole('link',{name:'TeraBox',exact:true}).click();
  await expect(page.getByRole('region',{name:'Folders in account 1'})).toContainText('Album A');
  await expect(page.getByRole('region',{name:'Folders in account 2'})).toContainText('Album B');
+ await expect(page.getByRole('img',{name:'Account 1 connected'})).toBeVisible();
+ await expect(page.getByRole('img',{name:'Account 2 connected'})).toBeVisible();
  expect(await page.getByRole('region',{name:'Folders in account 1'}).evaluate(node=>getComputedStyle(node).overflowY)).toBe('auto');
  expect(await page.getByRole('region',{name:'Folders in account 2'}).evaluate(node=>getComputedStyle(node).overflowY)).toBe('auto');
  await page.getByRole('button',{name:'Rename Album A in account 1'}).click();

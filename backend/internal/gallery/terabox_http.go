@@ -67,6 +67,14 @@ func registerTeraBox(admin *gin.RouterGroup, store *Store, key string, sheet *Sh
 		}
 		c.JSON(200, gin.H{"accounts": accounts, "jevConfigured": service.ai.apiKey != "", "sheetSyncEnabled": sheetActive.Load()})
 	})
+	admin.GET("/terabox/accounts/:account/status", func(c *gin.Context) {
+		id, err := strconv.Atoi(c.Param("account"))
+		if err != nil || id < 1 {
+			c.JSON(400, gin.H{"error": "Choose a valid account"})
+			return
+		}
+		c.JSON(200, service.accountStatus(c.Request.Context(), id))
+	})
 	admin.GET("/terabox/title-check", func(c *gin.Context) {
 		title, group, setDate := c.Query("title"), c.Query("group"), c.Query("setDate")
 		if utf8.RuneCountInString(title) > 500 || utf8.RuneCountInString(group) > 150 || strings.TrimSpace(title) == "" || strings.TrimSpace(group) == "" {

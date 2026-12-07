@@ -21,6 +21,10 @@ async function setup(page,{sheet=true,items=[]}={}){
    '/api/admin/artists':{groups},
    '/api/admin/terabox/accounts':{accounts:[{id:1,label:'First drive',root:'/Albums',source:'studio'},{id:2,label:'Second drive',root:'/Albums',source:'studio2'}],jevConfigured:true,sheetSyncEnabled:sheet},
   };
+  if(/^\/api\/admin\/terabox\/accounts\/\d+\/status$/.test(path)){
+   const id=Number(path.split('/')[5]);
+   return route.fulfill({json:{accountId:id,ok:id!==2,writeReady:id!==2,message:id===2?'TeraBox rejected this session; reconnect this account':'Connected'}});
+  }
   if(path==='/api/admin/terabox/preview'){
    calls.push({type:'preview',body:req.postDataJSON()});
    return route.fulfill({json:{id:'preview-token',accountId:req.postDataJSON().accountId,days:req.postDataJSON().days,rows,complete:true,scanned:20,warnings:[]}});
@@ -181,6 +185,18 @@ test('account API host saves with its session and follows account switching',asy
  await expect(auth.getByLabel('API host')).toHaveValue('www.terabox.com');
  await auth.getByLabel('TeraBox account',{exact:true}).selectOption('1');
  await expect(auth.getByLabel('API host')).toHaveValue('dm.terabox.com');
+});
+
+test('auth checks every saved TeraBox account on opening and shows connection dots',async({page})=>{
+ const {dialog}=await setup(page);
+ await dialog.getByRole('button',{name:'Close TeraBox'}).click();
+ await page.getByRole('button',{name:'TeraBox auth'}).click();
+ const auth=page.getByRole('dialog',{name:'TeraBox auth'});
+ await expect(auth.getByRole('img',{name:'First drive: connected'})).toBeVisible();
+ await expect(auth.getByRole('img',{name:'Second drive: connection failed'})).toBeVisible();
+ await expect(auth.getByText('TeraBox rejected this session; reconnect this account')).toBeVisible();
+ await auth.getByRole('button',{name:'Check connections'}).click();
+ await expect(auth.getByRole('img',{name:'First drive: connected'})).toBeVisible();
 });
 
 test('adds a third TeraBox account without replacing the first two',async({page})=>{
