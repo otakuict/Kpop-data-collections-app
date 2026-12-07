@@ -112,3 +112,19 @@ func TestTeraDriveRejectsInvalidNamesAndShares(t *testing.T) {
 		t.Fatal("accepted invalid share URL")
 	}
 }
+
+func TestTeraDriveReportsTransferFileLimit(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/share/transfer" {
+			t.Errorf("unexpected endpoint %s", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"errno":17,"info":[{"errno":120,"path":"/Large folder"}],"quantity_limit":20}`))
+	}))
+	defer server.Close()
+	client := teraClient{baseURL: server.URL, client: server.Client()}
+	err := client.transferFolder(context.Background(), teraSession{Cookie: "ndus=target", JSToken: "target-js"}, 1, 2, 3, "/")
+	var apiErr *teraAPIError
+	if !errors.As(err, &apiErr) || apiErr.errno != 17 || apiErr.detail != 120 || apiErr.quantityLimit != 20 || !strings.Contains(err.Error(), "20 files per transfer") {
+		t.Fatalf("expected actionable TeraBox transfer limit, got %v", err)
+	}
+}

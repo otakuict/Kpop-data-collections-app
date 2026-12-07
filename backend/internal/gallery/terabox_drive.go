@@ -22,9 +22,18 @@ type teraDriveResult struct {
 
 var errTeraWriteCredentials = errors.New("TeraBox write credentials are missing")
 
-type teraAPIError struct{ errno int }
+type teraAPIError struct {
+	errno         int
+	detail        int
+	quantityLimit int
+}
 
-func (e *teraAPIError) Error() string { return fmt.Sprintf("TeraBox error %d", e.errno) }
+func (e *teraAPIError) Error() string {
+	if e.errno == 17 && e.detail == 120 && e.quantityLimit > 0 {
+		return fmt.Sprintf("TeraBox limits this destination account to %d files per transfer. This folder exceeds the limit (codes 17/120); use an account with a higher transfer limit", e.quantityLimit)
+	}
+	return fmt.Sprintf("TeraBox error %d", e.errno)
+}
 
 func (t teraClient) requestOrigin(session teraSession) (string, error) {
 	if session.Host != "" {
@@ -84,7 +93,18 @@ func (t teraClient) browserJSON(ctx context.Context, session teraSession, method
 		return nil, &teraSessionError{}
 	}
 	if errno != 0 {
-		return nil, &teraAPIError{errno: errno}
+		apiErr := &teraAPIError{errno: errno}
+		if endpoint == "/share/transfer" && errno == 17 {
+			var info []struct {
+				Errno int `json:"errno"`
+			}
+			_ = json.Unmarshal(result["info"], &info)
+			if len(info) > 0 {
+				apiErr.detail = info[0].Errno
+			}
+			_ = json.Unmarshal(result["quantity_limit"], &apiErr.quantityLimit)
+		}
+		return nil, apiErr
 	}
 	return result, nil
 }
