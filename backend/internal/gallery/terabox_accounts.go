@@ -129,3 +129,18 @@ func (s *Store) teraSession(ctx context.Context, key string, id int) (teraSessio
 	err = json.Unmarshal(raw, &session)
 	return session, err
 }
+
+// updateTeraBDSToken keeps the existing encrypted browser session and account metadata.
+func (s *Store) updateTeraBDSToken(ctx context.Context, key string, id int, token string) error {
+	var account teraAccount
+	account.ID = id
+	if err := s.db.QueryRowContext(ctx, "SELECT label,root,source FROM terabox_accounts WHERE id=?", id).Scan(&account.Label, &account.Root, &account.Source); err != nil {
+		return err
+	}
+	session, err := s.teraSession(ctx, key, id)
+	if err != nil {
+		return err
+	}
+	session.BDSToken = token
+	return s.saveTeraAccount(ctx, key, account, session)
+}

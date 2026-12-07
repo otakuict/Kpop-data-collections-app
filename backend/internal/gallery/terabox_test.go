@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -258,6 +259,39 @@ func TestTeraBoxBrowserHostSurvivesAccountSaveWithoutReturningCredentials(t *tes
 	body := recorder.Body.String()
 	if recorder.Code != 200 || !strings.Contains(body, `"host":"dm.terabox.app"`) || strings.Contains(body, "private-session") || strings.Contains(body, "private-js") {
 		t.Fatalf("account metadata response: %s", body)
+	}
+}
+
+func TestTeraBoxBDSTokenPatchPreservesSavedSession(t *testing.T) {
+	store := teraTestStore(t)
+	key := "test-administrator-key-at-least-24-characters"
+	account := teraAccount{ID: 3, Label: "Third", Root: "/Albums", Source: "Seller"}
+	original := teraSession{Host: "dm.terabox.app", Cookie: "ndus=private-session", JSToken: "private-js"}
+	if err := store.saveTeraAccount(context.Background(), key, account, original); err != nil {
+		t.Fatal(err)
+	}
+	router := Router(store, key)
+	request := func(id int, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("PATCH", fmt.Sprintf("/api/admin/terabox/accounts/%d/bdstoken", id), strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+key)
+		req.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, req)
+		return response
+	}
+	if response := request(3, `{"bdstoken":"private-bds"}`); response.Code != 200 || strings.Contains(response.Body.String(), "private-bds") {
+		t.Fatalf("patch status=%d body=%s", response.Code, response.Body.String())
+	}
+	session, err := store.teraSession(context.Background(), key, 3)
+	if err != nil || session.Cookie != original.Cookie || session.JSToken != original.JSToken || session.Host != original.Host || session.BDSToken != "private-bds" {
+		t.Fatalf("session not preserved: err=%v", err)
+	}
+	accounts, err := store.teraAccounts(context.Background())
+	if err != nil || len(accounts) != 1 || accounts[0].Label != account.Label || accounts[0].Root != account.Root || accounts[0].Source != account.Source {
+		t.Fatalf("account metadata changed: %+v, %v", accounts, err)
+	}
+	if response := request(4, `{"bdstoken":"private-bds"}`); response.Code != 404 {
+		t.Fatalf("missing account status=%d", response.Code)
 	}
 }
 

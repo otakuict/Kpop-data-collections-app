@@ -123,6 +123,36 @@ func registerTeraBox(admin *gin.RouterGroup, store *Store, key string, sheet *Sh
 		}
 		c.JSON(200, gin.H{"saved": true})
 	})
+	admin.PATCH("/terabox/accounts/:account/bdstoken", func(c *gin.Context) {
+		if !exclusive(c) {
+			return
+		}
+		defer func() { <-slot }()
+		id, err := strconv.Atoi(c.Param("account"))
+		if err != nil || id < 1 {
+			c.JSON(400, gin.H{"error": "Choose a valid account"})
+			return
+		}
+		var input struct {
+			BDSToken string `json:"bdstoken"`
+		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
+		decoder := json.NewDecoder(c.Request.Body)
+		decoder.DisallowUnknownFields()
+		if decoder.Decode(&input) != nil || input.BDSToken == "" || len(input.BDSToken) > 2000 || strings.ContainsAny(input.BDSToken, "\r\n\x00") {
+			c.JSON(400, gin.H{"error": "Provide a valid bdstoken"})
+			return
+		}
+		if err := store.updateTeraBDSToken(c.Request.Context(), key, id, input.BDSToken); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				c.JSON(404, gin.H{"error": "TeraBox account is not connected"})
+				return
+			}
+			c.JSON(500, gin.H{"error": "Cannot update saved TeraBox session"})
+			return
+		}
+		c.JSON(200, gin.H{"saved": true})
+	})
 	admin.POST("/terabox/names", func(c *gin.Context) {
 		if !exclusive(c) {
 			return

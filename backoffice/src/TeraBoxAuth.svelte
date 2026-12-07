@@ -6,12 +6,12 @@
  let accounts=$state([]), accountID=$state(1), working=$state(false);
 	const nextAccountID=$derived(Math.max(0,...accounts.map(account=>account.id))+1);
  let label=$state(''), root=$state('/'), source=$state(''), host=$state('www.terabox.com');
- let cookie=$state(''), bdstoken=$state(''), jsToken=$state('');
+ let cookie=$state(''), bdstoken=$state(''), jsToken=$state(''), tokenOnly=$state('');
  let error=$state(''), notice=$state('');
  let curlOpen=$state(false), curlInput=$state(''), curlError=$state('');
  let statuses=$state({}), checking=$state(false), statusController;
  function modal(node){node.showModal();return {destroy(){node.close();}};}
- function clearSecrets(){cookie='';bdstoken='';jsToken='';curlInput='';curlError='';}
+ function clearSecrets(){cookie='';bdstoken='';jsToken='';tokenOnly='';curlInput='';curlError='';}
  function changeAccount(){
   const account=accounts.find(a=>a.id===accountID);
   label=account?.label||`Account ${accountID}`;
@@ -48,6 +48,13 @@
    clearSecrets();await loadAccounts();changeAccount();notice='Session saved securely. Checking connection…';checkStatuses();
   }catch(e){error=e.message;}finally{working=false;}
  }
+ async function saveTokenOnly(event){
+  event.preventDefault();working=true;error='';notice='';
+  try{
+   await api(`/admin/terabox/accounts/${accountID}/bdstoken`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({bdstoken:tokenOnly})});
+   tokenOnly='';notice='bdstoken saved. Existing Cookie and jsToken were kept. Checking connection…';checkStatuses();
+  }catch(e){error=e.message;}finally{working=false;}
+ }
 </script>
 
 <dialog class="tera-auth-dialog" use:modal oncancel={event=>{event.preventDefault();closeAuth();}} aria-labelledby="tera-auth-title">
@@ -59,7 +66,16 @@
  <details><summary>How to connect an account</summary><p>Log in to TeraBox in your browser. Open Developer Tools → Network and select a successful <code>/api/list</code> request, then Copy as cURL (bash). This fills the hostname, Cookie and jsToken. Rename can use these values. To copy folders into this account, also get bdstoken from a TeraBox file action request in Network. Do not paste these values into chat.</p></details>
  {#if error}<p class="alert error" role="alert">{error}</p>{/if}
  {#if notice}<p class="alert success" role="status">{notice}</p>{/if}
+ {#if accounts.find(account=>account.id===accountID)?.configured}
+  <form onsubmit={saveTokenOnly} class="tera-account-form token-only-form">
+   <strong>Add bdstoken to saved session</strong>
+   <p class="review-note">Cookie, jsToken, API host and account details stay as saved.</p>
+   <label>bdstoken<input type="password" autocomplete="off" bind:value={tokenOnly} maxlength="2000" required disabled={working}/></label>
+   <button class="primary secondary" disabled={working}><Check size={16}/> Save bdstoken only</button>
+  </form>
+ {/if}
  <form onsubmit={saveAccount} class="tera-account-form">
+  <strong>{accounts.find(account=>account.id===accountID)?.configured?'Replace full session':'Connect new account'}</strong>
   <div class="form-row"><label>Account label<input bind:value={label} placeholder={`Account ${accountID}`} maxlength="80" required disabled={working}/></label><label>Source / seller<input bind:value={source} maxlength="300" placeholder="Source saved with imported sets" disabled={working}/></label></div>
   <label>Root folder path<input bind:value={root} placeholder="/" maxlength="1500" required disabled={working}/><small>Scan and Get names read only entries directly inside this folder.</small></label>
   <label>API host<select bind:value={host} disabled={working}><option value="www.terabox.com">www.terabox.com</option><option value="dm.terabox.com">dm.terabox.com</option><option value="dm.terabox.app">dm.terabox.app</option></select><small>Use the hostname of the successful /api/list request.</small></label>
@@ -91,6 +107,7 @@
  .account-picker{display:flex;align-items:end;gap:12px}.account-picker label{flex:1}.account-picker button{min-height:40px;margin-bottom:8px;white-space:nowrap}
  .account-status-heading{display:flex;justify-content:space-between;align-items:center;margin-top:10px;font-size:12px}.account-status-heading .text-btn{font-size:12px}.account-status-list{display:grid;gap:7px;margin:7px 0 14px}.account-status-row{display:flex;align-items:center;gap:9px;font-size:12px}.account-status-row strong{min-width:90px}.account-status-row small{color:#a7bed0}.connection-dot{display:inline-block;flex:none;width:10px;height:10px;border-radius:50%;background:#8291a0;box-shadow:0 0 0 2px #8291a033}.connection-dot.connected{background:#30c779;box-shadow:0 0 0 2px #30c77933}.connection-dot.readonly{background:#f3b84a;box-shadow:0 0 0 2px #f3b84a33}.connection-dot.failed{background:#f06464;box-shadow:0 0 0 2px #f0646433}
  .tera-account-form{margin:20px 0}.form-row{display:flex;gap:14px;flex-wrap:wrap}.form-row>label{flex:1;min-width:180px}
+ .token-only-form{padding:14px;border:1px solid #314d6b;border-radius:9px;background:#122238}.token-only-form .review-note{margin:0}.token-only-form button{justify-self:start}
  label{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:#edf4fb;margin:8px 0}input,select{min-width:0;width:100%;padding:10px;border:1px solid #314d6b;border-radius:7px;background:#0a1423;color:#edf4fb}
  .review-note{color:#cedbe9;font-size:12px}details>p{font-size:13px;line-height:1.7}summary{cursor:pointer}
  @media(max-width:600px){.tera-auth-dialog,.tera-curl-dialog{padding:16px}.form-row>label{min-width:100%}.account-picker{flex-wrap:wrap}.account-picker button{width:100%;margin:0}}
