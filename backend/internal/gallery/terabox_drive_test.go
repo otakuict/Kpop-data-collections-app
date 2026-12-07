@@ -11,7 +11,7 @@ import (
 )
 
 func TestTeraDriveClientUsesCorrectSessionsAndRequests(t *testing.T) {
-	var renamed, transferred bool
+	var renamed, renamedWithoutBDS, transferred bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/rest/2.0/xpan/file":
@@ -23,6 +23,15 @@ func TestTeraDriveClientUsesCorrectSessionsAndRequests(t *testing.T) {
 				t.Error("rename payload missing new name")
 			}
 			renamed = true
+		case "/api/filemanager":
+			if r.Header.Get("Cookie") != "ndus=read-only" || r.URL.Query().Get("opera") != "rename" || r.URL.Query().Get("jsToken") != "read-js" || r.URL.Query().Has("bdstoken") {
+				t.Error("rename without bdstoken used wrong session or options")
+			}
+			_ = r.ParseForm()
+			if !strings.Contains(r.Form.Get("filelist"), `"newname":"New"`) || r.Form.Get("async") != "0" {
+				t.Error("rename without bdstoken has incorrect form")
+			}
+			renamedWithoutBDS = true
 		case "/share/list":
 			if r.Header.Get("Cookie") != "ndus=target" || r.URL.Query().Get("shorturl") != "1abc" {
 				t.Error("share listing used wrong account or link")
@@ -51,6 +60,9 @@ func TestTeraDriveClientUsesCorrectSessionsAndRequests(t *testing.T) {
 	if err := client.renameFolder(context.Background(), source, "/Source/Old", "New"); err != nil {
 		t.Fatal(err)
 	}
+	if err := client.renameFolder(context.Background(), teraSession{Cookie: "ndus=read-only", JSToken: "read-js"}, "/Source/Old", "New"); err != nil {
+		t.Fatal(err)
+	}
 	shareID, owner, fileID, err := client.sharedFolder(context.Background(), target, "https://terabox.com/s/1abc", "New")
 	if err != nil {
 		t.Fatal(err)
@@ -58,7 +70,7 @@ func TestTeraDriveClientUsesCorrectSessionsAndRequests(t *testing.T) {
 	if err := client.transferFolder(context.Background(), target, shareID, owner, fileID, "/Target"); err != nil {
 		t.Fatal(err)
 	}
-	if !renamed || !transferred {
+	if !renamed || !renamedWithoutBDS || !transferred {
 		t.Fatal("missing rename or transfer request")
 	}
 }
@@ -70,8 +82,8 @@ func TestTeraDriveRejectsInvalidNamesAndShares(t *testing.T) {
 		}
 	}
 	client := teraClient{}
-	if err := client.renameFolder(context.Background(), teraSession{Cookie: "ndus=read-only", JSToken: "js"}, "/Old", "New"); !errors.Is(err, errTeraWriteCredentials) {
-		t.Fatalf("missing bdstoken should be a write credentials error, got %v", err)
+	if err := client.renameFolder(context.Background(), teraSession{Cookie: "ndus=read-only"}, "/Old", "New"); !errors.Is(err, errTeraWriteCredentials) {
+		t.Fatalf("missing jsToken should be a write credentials error, got %v", err)
 	}
 	if _, _, _, err := client.sharedFolder(context.Background(), teraSession{}, "https://example.com/not-a-share", "New"); err == nil {
 		t.Fatal("accepted invalid share URL")

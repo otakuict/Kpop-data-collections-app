@@ -8,10 +8,11 @@ import (
 )
 
 type teraAccountStatus struct {
-	AccountID  int    `json:"accountId"`
-	OK         bool   `json:"ok"`
-	WriteReady bool   `json:"writeReady"`
-	Message    string `json:"message"`
+	AccountID   int    `json:"accountId"`
+	OK          bool   `json:"ok"`
+	RenameReady bool   `json:"renameReady"`
+	WriteReady  bool   `json:"writeReady"`
+	Message     string `json:"message"`
 }
 
 // accountStatus tests the saved root with the same browser session used by scans.
@@ -44,11 +45,14 @@ func (t *teraService) accountStatus(ctx context.Context, accountID int) teraAcco
 		return result
 	}
 	result.OK = true
+	result.RenameReady = session.JSToken != ""
 	result.WriteReady = session.BDSToken != "" && session.JSToken != ""
 	if result.WriteReady {
 		result.Message = "Connected"
+	} else if result.RenameReady {
+		result.Message = "Folder listing works; rename can be attempted with jsToken. Copying into this account needs bdstoken"
 	} else {
-		result.Message = "Folder listing works; bdstoken and jsToken are needed for rename and copy"
+		result.Message = "Folder listing works; jsToken is needed for rename and jsToken plus bdstoken for copy"
 	}
 	return result
 }

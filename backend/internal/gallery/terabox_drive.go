@@ -86,10 +86,14 @@ func (t teraClient) browserJSON(ctx context.Context, session teraSession, method
 }
 
 func (t teraClient) renameFolder(ctx context.Context, session teraSession, oldPath, newName string) error {
-	if session.BDSToken == "" || session.JSToken == "" {
-		return fmt.Errorf("%w: reconnect this account with bdstoken and jsToken to rename folders", errTeraWriteCredentials)
+	if session.JSToken == "" {
+		return fmt.Errorf("%w: reconnect this account with jsToken to rename folders", errTeraWriteCredentials)
 	}
 	fileList, _ := json.Marshal([]map[string]string{{"path": oldPath, "newname": newName}})
+	if session.BDSToken == "" {
+		_, err := t.browserJSON(ctx, session, http.MethodPost, "/api/filemanager", url.Values{"opera": {"rename"}, "onnest": {"fail"}, "app_id": {"250528"}, "web": {"1"}, "channel": {"dubox"}, "clienttype": {"0"}, "jsToken": {session.JSToken}}, url.Values{"filelist": {string(fileList)}, "async": {"0"}, "ondup": {"newcopy"}})
+		return err
+	}
 	_, err := t.browserJSON(ctx, session, http.MethodPost, "/rest/2.0/xpan/file", url.Values{"method": {"filemanager"}, "opera": {"rename"}, "bdstoken": {session.BDSToken}, "jsToken": {session.JSToken}}, url.Values{"filelist": {string(fileList)}})
 	return err
 }

@@ -21,6 +21,7 @@ func TestTeraBoxAccountStatusChecksSavedSessionWithoutReturningSecrets(t *testin
 	}{
 		{1, "ndus=valid", "js-secret", "bds-secret"},
 		{2, "ndus=rejected", "js-secret", ""},
+		{3, "ndus=rename-only", "js-secret", ""},
 	} {
 		if err := store.saveTeraAccount(ctx, key, teraAccount{ID: account.id, Label: "Drive", Root: "/Albums"}, teraSession{Cookie: account.cookie, JSToken: account.jsToken, BDSToken: account.bds}); err != nil {
 			t.Fatal(err)
@@ -39,18 +40,22 @@ func TestTeraBoxAccountStatusChecksSavedSessionWithoutReturningSecrets(t *testin
 	defer server.Close()
 	service := teraService{store: store, key: key, provider: teraClient{baseURL: server.URL, client: server.Client()}, now: time.Now}
 	valid := service.accountStatus(ctx, 1)
-	if !valid.OK || !valid.WriteReady || valid.Message != "Connected" {
+	if !valid.OK || !valid.RenameReady || !valid.WriteReady || valid.Message != "Connected" {
 		t.Fatalf("valid=%+v", valid)
+	}
+	renameOnly := service.accountStatus(ctx, 3)
+	if !renameOnly.OK || !renameOnly.RenameReady || renameOnly.WriteReady {
+		t.Fatalf("renameOnly=%+v", renameOnly)
 	}
 	rejected := service.accountStatus(ctx, 2)
 	if rejected.OK || rejected.WriteReady || rejected.Message == "" {
 		t.Fatalf("rejected=%+v", rejected)
 	}
-	missing := service.accountStatus(ctx, 3)
+	missing := service.accountStatus(ctx, 4)
 	if missing.OK || missing.Message != "Account is not connected" {
 		t.Fatalf("missing=%+v", missing)
 	}
-	for _, result := range []teraAccountStatus{valid, rejected, missing} {
+	for _, result := range []teraAccountStatus{valid, renameOnly, rejected, missing} {
 		if strings.Contains(result.Message, "ndus=") || strings.Contains(result.Message, "js-secret") || strings.Contains(result.Message, "bds-secret") {
 			t.Fatal("credential echoed in status")
 		}
