@@ -103,9 +103,26 @@ func (t teraClient) renameFolder(ctx context.Context, session teraSession, oldPa
 }
 
 type teraSharedItem struct {
-	ID    int64  `json:"fs_id"`
-	Name  string `json:"server_filename"`
-	IsDir int    `json:"isdir"`
+	ID    teraJSONInt64 `json:"fs_id"`
+	Name  string        `json:"server_filename"`
+	IsDir teraJSONInt64 `json:"isdir"`
+}
+
+type teraJSONInt64 int64
+
+func (n *teraJSONInt64) UnmarshalJSON(raw []byte) error {
+	value := string(raw)
+	if len(value) > 0 && value[0] == '"' {
+		if err := json.Unmarshal(raw, &value); err != nil {
+			return err
+		}
+	}
+	parsed, err := strconv.ParseInt(value, 10, 64)
+	if err != nil {
+		return err
+	}
+	*n = teraJSONInt64(parsed)
+	return nil
 }
 
 func (t teraClient) sharedFolder(ctx context.Context, session teraSession, link, expectedName string) (int64, int64, int64, error) {
@@ -136,15 +153,19 @@ func (t teraClient) sharedFolder(ctx context.Context, session teraSession, link,
 	if err != nil {
 		return 0, 0, 0, err
 	}
-	var shareID, owner int64
-	if json.Unmarshal(result["shareid"], &shareID) != nil || json.Unmarshal(result["uk"], &owner) != nil || shareID <= 0 || owner <= 0 {
+	shareIDRaw := result["share_id"]
+	if len(shareIDRaw) == 0 {
+		shareIDRaw = result["shareid"]
+	}
+	var shareID, owner teraJSONInt64
+	if json.Unmarshal(shareIDRaw, &shareID) != nil || json.Unmarshal(result["uk"], &owner) != nil || shareID <= 0 || owner <= 0 {
 		return 0, 0, 0, errors.New("TeraBox share details are incomplete")
 	}
 	var items []teraSharedItem
 	if json.Unmarshal(result["list"], &items) != nil || len(items) != 1 || items[0].ID <= 0 || items[0].IsDir != 1 || items[0].Name != expectedName {
 		return 0, 0, 0, errors.New("TeraBox share does not contain exactly one folder")
 	}
-	return shareID, owner, items[0].ID, nil
+	return int64(shareID), int64(owner), int64(items[0].ID), nil
 }
 
 func (t teraClient) transferFolder(ctx context.Context, session teraSession, shareID, owner, fileID int64, destination string) error {

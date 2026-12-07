@@ -42,10 +42,10 @@ func TestTeraDriveClientUsesCorrectSessionsAndRequests(t *testing.T) {
 				_, _ = w.Write([]byte(`{"errno":105}`))
 				return
 			}
-			_, _ = w.Write([]byte(`{"errno":0,"shareid":41,"uk":42,"list":[{"fs_id":43,"server_filename":"New","isdir":1}]}`))
+			_, _ = w.Write([]byte(`{"errno":0,"share_id":41,"uk":42,"list":[{"fs_id":"43","server_filename":"New","isdir":"1"}]}`))
 			return
 		case "/share/transfer":
-			if r.Header.Get("Cookie") != "ndus=target" || r.URL.Query().Get("from") != "42" || r.URL.Query().Get("jsToken") != "target-js" {
+			if r.Header.Get("Cookie") != "ndus=target" || r.URL.Query().Get("shareid") != "41" || r.URL.Query().Get("from") != "42" || r.URL.Query().Get("jsToken") != "target-js" {
 				t.Error("transfer used wrong account or options")
 			}
 			if r.URL.Query().Has("bdstoken") {
