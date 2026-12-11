@@ -242,7 +242,11 @@ func (t *teraService) executeCopyJob(ctx context.Context, j *teraCopyJob) error 
 	if err != nil {
 		return fmt.Errorf("Create source share: %w", err)
 	}
-	shareID, owner, _, err := t.provider.sharedFolder(ctx, target, link, j.SourceName)
+	shareID, owner, _, err := t.provider.sharedFolderWithRefresh(ctx, &target, link, j.SourceName)
+	var apiErr *teraAPIError
+	if errors.As(err, &apiErr) && apiErr.errno == 4000020 {
+		return fmt.Errorf("Account %d could not verify the source share with a refreshed jsToken; reconnect the destination account in TeraBox auth and resume", j.TargetAccount)
+	}
 	if err != nil {
 		return fmt.Errorf("Open source share from destination account: %w", err)
 	}

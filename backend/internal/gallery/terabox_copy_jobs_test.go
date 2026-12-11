@@ -96,3 +96,36 @@ func TestTeraCopyScansNestedFoldersAndTransfersTwenty(t *testing.T) {
 		t.Fatalf("expected 20-file guard, got %v", err)
 	}
 }
+
+func TestTeraShareRefreshesExpiredJSToken(t *testing.T) {
+	shareCalls, mainCalls := 0, 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/main":
+			mainCalls++
+			_, _ = w.Write([]byte(`<script>var templateData = {"jsToken":"fn%28%22fresh-token%22%29"};</script>`))
+		case "/share/list":
+			shareCalls++
+			if r.URL.Query().Get("jsToken") == "stale-token" {
+				_, _ = w.Write([]byte(`{"errno":4000020}`))
+				return
+			}
+			if r.URL.Query().Get("jsToken") != "fresh-token" {
+				t.Errorf("unexpected token in share request")
+			}
+			_, _ = w.Write([]byte(`{"errno":0,"share_id":41,"uk":42,"list":[{"fs_id":43,"isdir":1,"server_filename":"Album"}]}`))
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+	}))
+	defer server.Close()
+	client := teraClient{baseURL: server.URL, client: server.Client()}
+	session := teraSession{Cookie: "ndus=test", JSToken: "stale-token"}
+	shareID, owner, folderID, err := client.sharedFolderWithRefresh(context.Background(), &session, "https://www.terabox.com/s/1abc", "Album")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if shareID != 41 || owner != 42 || folderID != 43 || shareCalls != 2 || mainCalls != 1 || session.JSToken != "fresh-token" {
+		t.Fatalf("refresh failed: share=%d owner=%d folder=%d shareCalls=%d mainCalls=%d token=%q", shareID, owner, folderID, shareCalls, mainCalls, session.JSToken)
+	}
+}

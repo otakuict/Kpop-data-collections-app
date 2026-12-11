@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -186,6 +187,74 @@ func (t teraClient) sharedFolder(ctx context.Context, session teraSession, link,
 		return 0, 0, 0, errors.New("TeraBox share does not contain exactly one folder")
 	}
 	return int64(shareID), int64(owner), int64(items[0].ID), nil
+}
+
+func (t teraClient) sharedFolderWithRefresh(ctx context.Context, session *teraSession, link, expectedName string) (int64, int64, int64, error) {
+	shareID, owner, folderID, err := t.sharedFolder(ctx, *session, link, expectedName)
+	var apiErr *teraAPIError
+	if !errors.As(err, &apiErr) || apiErr.errno != 4000020 {
+		return shareID, owner, folderID, err
+	}
+	freshToken, refreshErr := t.renewJSToken(ctx, *session)
+	if refreshErr != nil {
+		return 0, 0, 0, refreshErr
+	}
+	session.JSToken = freshToken
+	return t.sharedFolder(ctx, *session, link, expectedName)
+}
+
+var teraEncodedToken = regexp.MustCompile(`\("([^"]+)"\)`)
+var teraScriptToken = regexp.MustCompile(`window\.jsToken%20%3D%20a%7D%3Bfn%28%22([^%]+)%22%29`)
+
+func (t teraClient) renewJSToken(ctx context.Context, session teraSession) (string, error) {
+	origin, err := t.requestOrigin(session)
+	if err != nil {
+		return "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, origin+"/main", nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Cookie", session.Cookie)
+	req.Header.Set("User-Agent", "Mozilla/5.0")
+	req.Header.Set("Accept", "text/html")
+	response, err := t.client.Do(req)
+	if err != nil {
+		return "", errors.New("Could not refresh TeraBox jsToken; reconnect the destination account")
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return "", errors.New("TeraBox session cannot refresh jsToken; reconnect the destination account")
+	}
+	raw, err := io.ReadAll(io.LimitReader(response.Body, (2<<20)+1))
+	if err != nil || len(raw) > 2<<20 {
+		return "", errors.New("TeraBox token page is invalid; reconnect the destination account")
+	}
+	page := string(raw)
+	var token string
+	if start := strings.Index(page, "var templateData = "); start >= 0 {
+		var data struct {
+			JSToken string `json:"jsToken"`
+		}
+		if json.NewDecoder(strings.NewReader(page[start+len("var templateData = "):])).Decode(&data) == nil {
+			token = data.JSToken
+		}
+	}
+	if token != "" {
+		if strings.Contains(token, "%") {
+			if decoded, decodeErr := url.QueryUnescape(token); decodeErr == nil {
+				if match := teraEncodedToken.FindStringSubmatch(decoded); len(match) == 2 {
+					token = match[1]
+				}
+			}
+		}
+	} else if match := teraScriptToken.FindStringSubmatch(page); len(match) == 2 {
+		token = match[1]
+	}
+	if token == "" || len(token) > 4000 || strings.ContainsAny(token, "\x00\r\n\"' ") {
+		return "", errors.New("TeraBox did not provide a usable jsToken; reconnect the destination account")
+	}
+	return token, nil
 }
 
 func (t teraClient) transferFolder(ctx context.Context, session teraSession, shareID, owner, fileID int64, destination string) error {
