@@ -2,7 +2,7 @@ const {test,expect}=require('@playwright/test');
 const office=process.env.E2E_BACKOFFICE_URL||'http://localhost:5184';
 
 test('TeraBox workspace lists both accounts, renames and copies selected folders',async({page})=>{
- const calls=[];
+ const calls=[];let jobPolls=0,jobsState=[];
  await page.route('**/api/**',route=>{
   const request=route.request(),path=new URL(request.url()).pathname,body=request.postData()?request.postDataJSON():null;
   if(path==='/api/admin/session')return route.fulfill({json:{token:'test-session'}});
@@ -12,8 +12,9 @@ test('TeraBox workspace lists both accounts, renames and copies selected folders
   if(path==='/api/facets')return route.fulfill({json:{total:0,ready:0,complete:0,groups:[],sources:[]}});
   if(path==='/api/admin/terabox/accounts')return route.fulfill({json:{accounts:[{id:1,label:'First',root:'/A',configured:true},{id:2,label:'Second',root:'/B',configured:true},{id:3,label:'Third',root:'/C',configured:true}]}});
   if(path==='/api/admin/terabox/names'){calls.push({path,body});const id=body.accountId;return route.fulfill({json:{accountId:id,root:['','/A','/B','/C'][id],entries:[{fileId:id*11,name:`Album ${' ABC'[id]}`,path:`/${' ABC'[id]}/Album ${' ABC'[id]}`,isDir:true,modifiedAt:'2026-12-07T00:00:00Z'}],complete:true,scanned:1,warnings:[]}});}
-  if(path==='/api/admin/terabox/drive/copy-jobs'&&request.method()==='GET')return route.fulfill({json:{jobs:[]}});
-  if(path==='/api/admin/terabox/drive/rename'||path==='/api/admin/terabox/drive/copy-jobs'){calls.push({path,body});return route.fulfill({json:path.endsWith('copy-jobs')?{id:'job-1',status:'queued'}:{renamed:true}});}
+  if(path==='/api/admin/terabox/drive/copy-jobs'&&request.method()==='GET'){jobPolls++;return route.fulfill({json:{jobs:jobsState}});}
+  if(path==='/api/admin/terabox/drive/copy-jobs/job-1/cancel'){jobsState=[{...jobsState[0],status:'cancelled'}];return route.fulfill({json:jobsState[0]});}
+  if(path==='/api/admin/terabox/drive/rename'||path==='/api/admin/terabox/drive/copy-jobs'){calls.push({path,body});if(path.endsWith('copy-jobs'))jobsState=[{id:'job-1',sourceName:'Album A',sourceAccount:1,targetAccount:body.targetAccountId,status:'failed',total:1556,completed:0,error:'TeraBox error 4000020'}];return route.fulfill({json:path.endsWith('copy-jobs')?{id:'job-1',status:'queued'}:{renamed:true}});}
   return route.fulfill({status:404,json:{error:'Unexpected API request'}});
  });
  await page.goto(office);
@@ -42,4 +43,10 @@ test('TeraBox workspace lists both accounts, renames and copies selected folders
  await page.getByLabel('Show account on left').selectOption('3');
  await expect(page.getByRole('region',{name:'Folders in account 3'})).toContainText('Album C');
  await expect(page.getByRole('region',{name:'Folders in account 1'})).toContainText('Album A');
+ await expect(page.getByRole('button',{name:'Cancel'})).toBeVisible();
+ const stoppedPolls=jobPolls;
+ await page.waitForTimeout(3500);
+ expect(jobPolls).toBe(stoppedPolls);
+ await page.getByRole('button',{name:'Cancel'}).click();
+ await expect(page.getByText('Album A · Account 1 → 3 · cancelled')).toBeVisible();
 });

@@ -41,6 +41,7 @@ type teraCopyJob struct {
 }
 
 var teraCopyWorkers sync.Map // one worker per Store; jobs survive server restarts
+var teraCopyCancels sync.Map // active job ID -> context.CancelFunc
 
 func (t *teraService) newCopyJob(ctx context.Context, sourceID, targetID int, fileID int64) (teraCopyJob, error) {
 	var job teraCopyJob
@@ -151,6 +152,8 @@ func (t *teraService) setCopyJobStatus(ctx context.Context, id, action string) (
 	switch action {
 	case "pause":
 		result, err = t.store.db.ExecContext(ctx, `UPDATE terabox_copy_jobs SET status='paused',updated_at=? WHERE id=? AND status IN ('running','queued')`, time.Now().UTC().Format(time.RFC3339Nano), id)
+	case "cancel":
+		result, err = t.store.db.ExecContext(ctx, `UPDATE terabox_copy_jobs SET status='cancelled',error='',updated_at=? WHERE id=? AND status IN ('queued','running','paused','failed')`, time.Now().UTC().Format(time.RFC3339Nano), id)
 	case "resume":
 		result, err = t.store.db.ExecContext(ctx, `UPDATE terabox_copy_jobs SET status='queued',error='',updated_at=? WHERE id=? AND status IN ('paused','failed')`, time.Now().UTC().Format(time.RFC3339Nano), id)
 	default:
@@ -162,6 +165,11 @@ func (t *teraService) setCopyJobStatus(ctx context.Context, id, action string) (
 	affected, _ := result.RowsAffected()
 	if affected != 1 {
 		return j, errors.New("Job cannot be changed in its current state")
+	}
+	if action == "pause" || action == "cancel" {
+		if value, ok := teraCopyCancels.Load(id); ok {
+			value.(context.CancelFunc)()
+		}
 	}
 	j, err = t.getCopyJob(ctx, id)
 	if err == nil && action == "resume" {
@@ -190,9 +198,15 @@ func (t *teraService) runCopyJob(id string) {
 		return
 	}
 	j.Status = "running"
+	ctx, cancel := context.WithCancel(ctx)
+	teraCopyCancels.Store(id, cancel)
+	defer func() { teraCopyCancels.Delete(id); cancel() }()
+	if err = t.checkCopyRunning(ctx, id); err != nil {
+		return
+	}
 	if err = t.executeCopyJob(ctx, &j); err != nil {
 		latest, readErr := t.getCopyJob(ctx, id)
-		if readErr == nil && latest.Status == "paused" {
+		if readErr == nil && (latest.Status == "paused" || latest.Status == "cancelled") {
 			return
 		}
 		j.Status = "failed"
