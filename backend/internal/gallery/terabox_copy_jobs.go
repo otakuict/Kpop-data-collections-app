@@ -1,0 +1,496 @@
+package gallery
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+type teraCopyItem struct {
+	Path string `json:"path"`
+	ID   int64  `json:"id"`
+	Dir  bool   `json:"dir"`
+	Done bool   `json:"done"`
+}
+
+type teraCopyJob struct {
+	ID            string         `json:"id"`
+	SourceAccount int            `json:"sourceAccount"`
+	TargetAccount int            `json:"targetAccount"`
+	SourceFileID  int64          `json:"sourceFileId"`
+	SourcePath    string         `json:"sourcePath"`
+	SourceName    string         `json:"sourceName"`
+	TargetRoot    string         `json:"targetRoot"`
+	TempName      string         `json:"tempName"`
+	Status        string         `json:"status"`
+	Phase         string         `json:"phase"`
+	Items         []teraCopyItem `json:"-"`
+	Total         int            `json:"total"`
+	Completed     int            `json:"completed"`
+	Error         string         `json:"error"`
+	UpdatedAt     string         `json:"updatedAt"`
+}
+
+var teraCopyWorkers sync.Map // one worker per Store; jobs survive server restarts
+
+func (t *teraService) newCopyJob(ctx context.Context, sourceID, targetID int, fileID int64) (teraCopyJob, error) {
+	var job teraCopyJob
+	if sourceID < 1 || targetID < 1 || sourceID == targetID || fileID < 1 {
+		return job, errors.New("Choose one folder and two different accounts")
+	}
+	source, err := t.rootNames(ctx, sourceID, 0)
+	if err != nil {
+		return job, err
+	}
+	target, err := t.rootNames(ctx, targetID, 0)
+	if err != nil {
+		return job, err
+	}
+	if !source.complete || !target.complete {
+		return job, errors.New("Folder listing is incomplete")
+	}
+	var folder teraFile
+	for _, f := range source.files {
+		if f.ID == fileID && f.IsDir == 1 {
+			folder = f
+			break
+		}
+	}
+	if folder.ID == 0 {
+		return job, errors.New("Source folder no longer exists in the account root")
+	}
+	for _, f := range target.files {
+		if f.Name == folder.Name {
+			return job, fmt.Errorf("Destination already contains %q", folder.Name)
+		}
+	}
+	var active int
+	if err = t.store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM terabox_copy_jobs WHERE target_account=? AND source_name=? AND status IN ('queued','running','paused','failed')`, targetID, folder.Name).Scan(&active); err != nil {
+		return job, err
+	}
+	if active > 0 {
+		return job, fmt.Errorf("A copy job for %q already exists; resume or finish it first", folder.Name)
+	}
+	session, err := t.store.teraSession(ctx, t.key, targetID)
+	if err != nil {
+		return job, err
+	}
+	if session.JSToken == "" {
+		return job, fmt.Errorf("%w: reconnect the destination account with jsToken", errTeraWriteCredentials)
+	}
+	random := make([]byte, 12)
+	if _, err = rand.Read(random); err != nil {
+		return job, err
+	}
+	job = teraCopyJob{ID: hex.EncodeToString(random), SourceAccount: sourceID, TargetAccount: targetID, SourceFileID: fileID, SourcePath: folder.Path, SourceName: folder.Name, TargetRoot: target.root, TempName: "TeraBox-copy-" + hex.EncodeToString(random), Status: "queued", Phase: "scan", Items: []teraCopyItem{}, UpdatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+	_, err = t.store.db.ExecContext(ctx, `INSERT INTO terabox_copy_jobs(id,source_account,target_account,source_file_id,source_path,source_name,target_root,temp_name,status,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)`, job.ID, job.SourceAccount, job.TargetAccount, job.SourceFileID, job.SourcePath, job.SourceName, job.TargetRoot, job.TempName, job.Status, job.UpdatedAt)
+	if err == nil {
+		go t.runCopyJob(job.ID)
+	}
+	return job, err
+}
+
+func (t *teraService) getCopyJob(ctx context.Context, id string) (teraCopyJob, error) {
+	var j teraCopyJob
+	var raw string
+	err := t.store.db.QueryRowContext(ctx, `SELECT id,source_account,target_account,source_file_id,source_path,source_name,target_root,temp_name,status,phase,items,completed,error,updated_at FROM terabox_copy_jobs WHERE id=?`, id).Scan(&j.ID, &j.SourceAccount, &j.TargetAccount, &j.SourceFileID, &j.SourcePath, &j.SourceName, &j.TargetRoot, &j.TempName, &j.Status, &j.Phase, &raw, &j.Completed, &j.Error, &j.UpdatedAt)
+	if err != nil {
+		return j, err
+	}
+	if err = json.Unmarshal([]byte(raw), &j.Items); err != nil {
+		return j, err
+	}
+	for _, item := range j.Items {
+		if !item.Dir {
+			j.Total++
+		}
+	}
+	return j, nil
+}
+
+func (t *teraService) saveCopyJob(ctx context.Context, j teraCopyJob) error {
+	raw, err := json.Marshal(j.Items)
+	if err != nil {
+		return err
+	}
+	tx, err := t.store.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var current string
+	if err = tx.QueryRowContext(ctx, `SELECT status FROM terabox_copy_jobs WHERE id=?`, j.ID).Scan(&current); err != nil {
+		return err
+	}
+	allowed := current == j.Status || current == "queued" && j.Status == "running" || (current == "queued" || current == "running") && j.Status == "paused" || current == "running" && (j.Status == "failed" || j.Status == "completed") || (current == "paused" || current == "failed") && j.Status == "queued"
+	if !allowed {
+		return fmt.Errorf("Copy job status changed to %s", current)
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE terabox_copy_jobs SET status=?,phase=?,items=?,completed=?,error=?,updated_at=? WHERE id=?`, j.Status, j.Phase, string(raw), j.Completed, j.Error, time.Now().UTC().Format(time.RFC3339Nano), j.ID)
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (t *teraService) setCopyJobStatus(ctx context.Context, id, action string) (teraCopyJob, error) {
+	j, err := t.getCopyJob(ctx, id)
+	if err != nil {
+		return j, err
+	}
+	var result sql.Result
+	switch action {
+	case "pause":
+		result, err = t.store.db.ExecContext(ctx, `UPDATE terabox_copy_jobs SET status='paused',updated_at=? WHERE id=? AND status IN ('running','queued')`, time.Now().UTC().Format(time.RFC3339Nano), id)
+	case "resume":
+		result, err = t.store.db.ExecContext(ctx, `UPDATE terabox_copy_jobs SET status='queued',error='',updated_at=? WHERE id=? AND status IN ('paused','failed')`, time.Now().UTC().Format(time.RFC3339Nano), id)
+	default:
+		return j, errors.New("Invalid job action")
+	}
+	if err != nil {
+		return j, err
+	}
+	affected, _ := result.RowsAffected()
+	if affected != 1 {
+		return j, errors.New("Job cannot be changed in its current state")
+	}
+	j, err = t.getCopyJob(ctx, id)
+	if err == nil && action == "resume" {
+		go t.runCopyJob(id)
+	}
+	return j, err
+}
+
+func (t *teraService) runCopyJob(id string) {
+	key := fmt.Sprintf("%p", t.store)
+	lockAny, _ := teraCopyWorkers.LoadOrStore(key, &sync.Mutex{})
+	lock := lockAny.(*sync.Mutex)
+	lock.Lock()
+	defer lock.Unlock()
+	ctx := context.Background()
+	j, err := t.getCopyJob(ctx, id)
+	if err != nil || j.Status != "queued" {
+		return
+	}
+	claim, err := t.store.db.ExecContext(ctx, `UPDATE terabox_copy_jobs SET status='running',updated_at=? WHERE id=? AND status='queued'`, time.Now().UTC().Format(time.RFC3339Nano), id)
+	if err != nil {
+		return
+	}
+	claimed, _ := claim.RowsAffected()
+	if claimed != 1 {
+		return
+	}
+	j.Status = "running"
+	if err = t.executeCopyJob(ctx, &j); err != nil {
+		latest, readErr := t.getCopyJob(ctx, id)
+		if readErr == nil && latest.Status == "paused" {
+			return
+		}
+		j.Status = "failed"
+		j.Error = err.Error()
+		_ = t.saveCopyJob(ctx, j)
+	}
+}
+
+func (t *teraService) executeCopyJob(ctx context.Context, j *teraCopyJob) error {
+	source, err := t.store.teraSession(ctx, t.key, j.SourceAccount)
+	if err != nil {
+		return err
+	}
+	target, err := t.store.teraSession(ctx, t.key, j.TargetAccount)
+	if err != nil {
+		return err
+	}
+	if target.JSToken == "" {
+		return fmt.Errorf("%w: destination jsToken is missing", errTeraWriteCredentials)
+	}
+	if j.Phase == "scan" {
+		items, err := t.scanCopyFolder(ctx, source, j.SourcePath)
+		if err != nil {
+			return err
+		}
+		j.Items = items
+		j.Phase = "copy"
+		if err = t.saveCopyJob(ctx, *j); err != nil {
+			return err
+		}
+	}
+	link, err := t.provider.shareFolder(ctx, source, j.SourcePath, 7)
+	if err != nil {
+		return err
+	}
+	shareID, owner, _, err := t.provider.sharedFolder(ctx, target, link, j.SourceName)
+	if err != nil {
+		return err
+	}
+	base := path.Join(j.TargetRoot, j.TempName)
+	rootFiles, rootComplete, rootErr := t.provider.listRoot(ctx, target, j.TargetRoot, 100)
+	if rootErr != nil {
+		return rootErr
+	}
+	if !rootComplete {
+		return errors.New("Destination root listing is incomplete")
+	}
+	finalExists, tempExists := false, false
+	for _, f := range rootFiles {
+		if f.Name == j.SourceName && f.IsDir == 1 {
+			finalExists = true
+		}
+		if f.Name == j.TempName && f.IsDir == 1 {
+			tempExists = true
+		}
+	}
+	if finalExists && !tempExists {
+		allDone := true
+		for _, item := range j.Items {
+			if !item.Dir && !item.Done {
+				allDone = false
+				break
+			}
+		}
+		if allDone {
+			j.Status = "completed"
+			j.Phase = "done"
+			j.Error = ""
+			return t.saveCopyJob(ctx, *j)
+		}
+		return errors.New("Final folder exists while copy is incomplete; inspect the destination before resuming")
+	}
+	if err = t.ensureCopyDir(ctx, target, base); err != nil {
+		return err
+	}
+	// Directories are prepared in depth order so every parent exists.
+	for i := range j.Items {
+		if !j.Items[i].Dir {
+			continue
+		}
+		if err = t.checkCopyRunning(ctx, j.ID); err != nil {
+			return err
+		}
+		if err = t.ensureCopyDir(ctx, target, path.Join(base, j.Items[i].Path)); err != nil {
+			return err
+		}
+	}
+	parents := map[string]bool{}
+	for _, item := range j.Items {
+		if !item.Dir {
+			parents[path.Dir(item.Path)] = true
+		}
+	}
+	parentList := make([]string, 0, len(parents))
+	for p := range parents {
+		parentList = append(parentList, p)
+	}
+	sort.Strings(parentList)
+	for _, parent := range parentList {
+		if err = t.checkCopyRunning(ctx, j.ID); err != nil {
+			return err
+		}
+		indices := []int{}
+		for i, item := range j.Items {
+			if !item.Dir && path.Dir(item.Path) == parent {
+				indices = append(indices, i)
+			}
+		}
+		for start := 0; start < len(indices); start += 20 {
+			if err = t.checkCopyRunning(ctx, j.ID); err != nil {
+				return err
+			}
+			end := min(start+20, len(indices))
+			batch := indices[start:end]
+			destination := base
+			if parent != "." {
+				destination = path.Join(base, parent)
+			}
+			if err = t.copyBatch(ctx, j, target, shareID, owner, destination, batch); err != nil {
+				return err
+			}
+		}
+	}
+	if err = t.checkCopyRunning(ctx, j.ID); err != nil {
+		return err
+	}
+	rootFiles, complete, err := t.provider.listRoot(ctx, target, j.TargetRoot, 100)
+	if err != nil {
+		return err
+	}
+	if !complete {
+		return errors.New("Destination root listing is incomplete")
+	}
+	for _, f := range rootFiles {
+		if f.Name == j.SourceName {
+			return fmt.Errorf("Destination already contains %q; copied files remain in temporary folder %q", j.SourceName, j.TempName)
+		}
+	}
+	if err = t.provider.renameFolder(ctx, target, base, j.SourceName); err != nil {
+		return err
+	}
+	rootFiles, complete, err = t.provider.listRoot(ctx, target, j.TargetRoot, 100)
+	if err != nil {
+		return err
+	}
+	if !complete {
+		return errors.New("Destination root listing is incomplete after rename")
+	}
+	verified := false
+	for _, f := range rootFiles {
+		if f.Name == j.SourceName && f.IsDir == 1 {
+			verified = true
+			break
+		}
+	}
+	if !verified {
+		return errors.New("Final folder rename was submitted but could not be verified")
+	}
+	j.Status = "completed"
+	j.Phase = "done"
+	j.Error = ""
+	return t.saveCopyJob(ctx, *j)
+}
+
+func (t *teraService) scanCopyFolder(ctx context.Context, session teraSession, root string) ([]teraCopyItem, error) {
+	items := []teraCopyItem{}
+	var walk func(string) error
+	walk = func(dir string) error {
+		files, complete, err := t.provider.listRoot(ctx, session, dir, 100)
+		if err != nil {
+			return err
+		}
+		if !complete {
+			return fmt.Errorf("Folder listing is incomplete: %s", dir)
+		}
+		sort.Slice(files, func(i, k int) bool { return files[i].Path < files[k].Path })
+		for _, f := range files {
+			if !validTeraFolderName(f.Name) {
+				return fmt.Errorf("Invalid TeraBox file name in %s", dir)
+			}
+			rel := strings.TrimPrefix(f.Path, root+"/")
+			if rel == f.Path || len(rel) > 1800 {
+				return errors.New("Invalid source folder path")
+			}
+			items = append(items, teraCopyItem{Path: rel, ID: f.ID, Dir: f.IsDir == 1})
+			if len(items) > 50000 {
+				return errors.New("Folder exceeds the 50,000-item job limit")
+			}
+			if f.IsDir == 1 {
+				if err = walk(f.Path); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	if err := walk(root); err != nil {
+		return nil, err
+	}
+	sort.SliceStable(items, func(i, k int) bool { return strings.Count(items[i].Path, "/") < strings.Count(items[k].Path, "/") })
+	return items, nil
+}
+
+func (t *teraService) ensureCopyDir(ctx context.Context, session teraSession, dir string) error {
+	files, complete, err := t.provider.listRoot(ctx, session, path.Dir(dir), 100)
+	if err != nil {
+		return err
+	}
+	if !complete {
+		return errors.New("Destination folder listing is incomplete")
+	}
+	for _, f := range files {
+		if f.Path == dir {
+			if f.IsDir == 1 {
+				return nil
+			}
+			return fmt.Errorf("Destination path is a file: %s", dir)
+		}
+	}
+	return t.provider.createDir(ctx, session, dir)
+}
+
+func (t *teraService) checkCopyRunning(ctx context.Context, id string) error {
+	j, err := t.getCopyJob(ctx, id)
+	if err != nil {
+		return err
+	}
+	if j.Status != "running" {
+		return errors.New("Copy job paused")
+	}
+	return nil
+}
+
+func (t *teraService) copyBatch(ctx context.Context, j *teraCopyJob, target teraSession, shareID, owner int64, destination string, indices []int) error {
+	verify := func() ([]int, error) {
+		files, complete, err := t.provider.listRoot(ctx, target, destination, 100)
+		if err != nil {
+			return nil, err
+		}
+		if !complete {
+			return nil, errors.New("Destination listing is incomplete")
+		}
+		existing := map[string]bool{}
+		for _, f := range files {
+			existing[f.Name] = true
+		}
+		missing := []int{}
+		for _, i := range indices {
+			if existing[path.Base(j.Items[i].Path)] {
+				j.Items[i].Done = true
+			} else {
+				j.Items[i].Done = false
+				missing = append(missing, i)
+			}
+		}
+		j.Completed = 0
+		for _, item := range j.Items {
+			if !item.Dir && item.Done {
+				j.Completed++
+			}
+		}
+		if err = t.saveCopyJob(ctx, *j); err != nil {
+			return nil, err
+		}
+		return missing, nil
+	}
+	missing, err := verify()
+	if err != nil {
+		return err
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	ids := make([]int64, 0, len(missing))
+	for _, i := range missing {
+		ids = append(ids, j.Items[i].ID)
+	}
+	if err = t.provider.transferFiles(ctx, target, shareID, owner, ids, destination); err != nil {
+		return err
+	}
+	for attempt := 0; attempt < 20; attempt++ {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(2 * time.Second):
+		}
+		missing, err = verify()
+		if err != nil {
+			return err
+		}
+		if len(missing) == 0 {
+			return nil
+		}
+	}
+	return fmt.Errorf("TeraBox accepted transfer, but %d files are not visible yet in %s; wait and resume", len(missing), destination)
+}
+
+func (s *Store) pauseInterruptedCopyJobs(ctx context.Context) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE terabox_copy_jobs SET status='paused',error='Backend restarted; resume to continue' WHERE status IN ('queued','running')`)
+	return err
+}

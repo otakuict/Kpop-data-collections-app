@@ -35,6 +35,7 @@ func (s *Store) initTeraBox(ctx context.Context) error {
  CREATE TABLE IF NOT EXISTS artist_members(id INTEGER PRIMARY KEY,group_name TEXT NOT NULL REFERENCES artist_groups(name),name TEXT NOT NULL,aliases TEXT NOT NULL DEFAULT '[]',source TEXT NOT NULL DEFAULT '',UNIQUE(group_name,name));
  CREATE TABLE IF NOT EXISTS terabox_previews(id TEXT PRIMARY KEY,account_id INTEGER NOT NULL,account_revision TEXT NOT NULL,expires_at INTEGER NOT NULL,payload TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS terabox_imports(account_id INTEGER NOT NULL,file_id INTEGER NOT NULL,state TEXT NOT NULL,set_id INTEGER,title TEXT NOT NULL,group_name TEXT NOT NULL,error TEXT NOT NULL DEFAULT '',PRIMARY KEY(account_id,file_id));
+ CREATE TABLE IF NOT EXISTS terabox_copy_jobs(id TEXT PRIMARY KEY,source_account INTEGER NOT NULL,target_account INTEGER NOT NULL,source_file_id INTEGER NOT NULL,source_path TEXT NOT NULL,source_name TEXT NOT NULL,target_root TEXT NOT NULL,temp_name TEXT NOT NULL,status TEXT NOT NULL,phase TEXT NOT NULL DEFAULT 'scan',items TEXT NOT NULL DEFAULT '[]',completed INTEGER NOT NULL DEFAULT 0,error TEXT NOT NULL DEFAULT '',updated_at TEXT NOT NULL);
  `)
 	if err != nil {
 		return err

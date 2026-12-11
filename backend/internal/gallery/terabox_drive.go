@@ -189,10 +189,17 @@ func (t teraClient) sharedFolder(ctx context.Context, session teraSession, link,
 }
 
 func (t teraClient) transferFolder(ctx context.Context, session teraSession, shareID, owner, fileID int64, destination string) error {
+	return t.transferFiles(ctx, session, shareID, owner, []int64{fileID}, destination)
+}
+
+func (t teraClient) transferFiles(ctx context.Context, session teraSession, shareID, owner int64, fileIDs []int64, destination string) error {
 	if session.JSToken == "" {
 		return fmt.Errorf("%w: reconnect the destination account with jsToken to copy folders", errTeraWriteCredentials)
 	}
-	ids, _ := json.Marshal([]int64{fileID})
+	if len(fileIDs) == 0 || len(fileIDs) > 20 {
+		return errors.New("Choose 1–20 files for each transfer")
+	}
+	ids, _ := json.Marshal(fileIDs)
 	query := url.Values{"shareid": {strconv.FormatInt(shareID, 10)}, "from": {strconv.FormatInt(owner, 10)}, "ondup": {"newcopy"}, "jsToken": {session.JSToken}}
 	if session.BDSToken != "" {
 		query.Set("bdstoken", session.BDSToken)
@@ -204,6 +211,18 @@ func (t teraClient) transferFolder(ctx context.Context, session teraSession, sha
 		query.Set("async", "1")
 	}
 	_, err := t.browserJSON(ctx, session, http.MethodPost, "/share/transfer", query, url.Values{"fsidlist": {string(ids)}, "path": {destination}})
+	return err
+}
+
+func (t teraClient) createDir(ctx context.Context, session teraSession, dir string) error {
+	if session.JSToken == "" {
+		return fmt.Errorf("%w: reconnect the destination account with jsToken", errTeraWriteCredentials)
+	}
+	query := url.Values{"a": {"commit"}, "app_id": {"250528"}, "web": {"1"}, "channel": {"dubox"}, "clienttype": {"0"}, "jsToken": {session.JSToken}}
+	if session.BDSToken != "" {
+		query.Set("bdstoken", session.BDSToken)
+	}
+	_, err := t.browserJSON(ctx, session, http.MethodPost, "/api/create", query, url.Values{"path": {dir}, "isdir": {"1"}, "block_list": {"[]"}})
 	return err
 }
 

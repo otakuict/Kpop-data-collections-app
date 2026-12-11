@@ -1,6 +1,7 @@
 package gallery
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -17,6 +18,11 @@ import (
 
 func registerTeraBox(admin *gin.RouterGroup, store *Store, key string, sheet *SheetSync, sheetActive *atomic.Bool) {
 	service := &teraService{store: store, key: key, provider: newTeraClient(), ai: exampleFinderFromEnv(), now: time.Now}
+	if store != nil && store.db != nil {
+		if err := store.pauseInterruptedCopyJobs(context.Background()); err != nil {
+			log.Printf("TeraBox copy job recovery failed: %v", err)
+		}
+	}
 	slot := make(chan struct{}, 1)
 	exclusive := func(c *gin.Context) bool {
 		select {
@@ -242,6 +248,70 @@ func registerTeraBox(admin *gin.RouterGroup, store *Store, key string, sheet *Sh
 			return
 		}
 		c.JSON(200, result)
+	})
+	admin.POST("/terabox/drive/copy-jobs", func(c *gin.Context) {
+		var input struct {
+			AccountID       int   `json:"accountId"`
+			TargetAccountID int   `json:"targetAccountId"`
+			FileID          int64 `json:"fileId"`
+		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 2048)
+		if c.ShouldBindJSON(&input) != nil {
+			c.JSON(400, gin.H{"error": "Choose one folder and two accounts"})
+			return
+		}
+		job, err := service.newCopyJob(c.Request.Context(), input.AccountID, input.TargetAccountID, input.FileID)
+		if err != nil {
+			c.JSON(422, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(202, job)
+	})
+	admin.GET("/terabox/drive/copy-jobs", func(c *gin.Context) {
+		rows, err := store.db.QueryContext(c.Request.Context(), `SELECT id FROM terabox_copy_jobs ORDER BY updated_at DESC LIMIT 20`)
+		if err != nil {
+			c.JSON(500, gin.H{"error": "Cannot list copy jobs"})
+			return
+		}
+		ids := []string{}
+		for rows.Next() {
+			var id string
+			if rows.Scan(&id) == nil {
+				ids = append(ids, id)
+			}
+		}
+		rows.Close()
+		jobs := []teraCopyJob{}
+		for _, id := range ids {
+			if job, err := service.getCopyJob(c.Request.Context(), id); err == nil {
+				jobs = append(jobs, job)
+			}
+		}
+		c.JSON(200, gin.H{"jobs": jobs})
+	})
+	admin.GET("/terabox/drive/copy-jobs/:id", func(c *gin.Context) {
+		job, err := service.getCopyJob(c.Request.Context(), c.Param("id"))
+		if errors.Is(err, sql.ErrNoRows) {
+			c.JSON(404, gin.H{"error": "Copy job not found"})
+			return
+		}
+		if err != nil {
+			c.JSON(500, gin.H{"error": "Cannot read copy job"})
+			return
+		}
+		c.JSON(200, job)
+	})
+	admin.POST("/terabox/drive/copy-jobs/:id/:action", func(c *gin.Context) {
+		job, err := service.setCopyJobStatus(c.Request.Context(), c.Param("id"), c.Param("action"))
+		if errors.Is(err, sql.ErrNoRows) {
+			c.JSON(404, gin.H{"error": "Copy job not found"})
+			return
+		}
+		if err != nil {
+			c.JSON(409, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(200, job)
 	})
 	admin.POST("/terabox/share-latest", func(c *gin.Context) {
 		if !exclusive(c) {
