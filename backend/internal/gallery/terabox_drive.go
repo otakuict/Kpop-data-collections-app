@@ -215,14 +215,7 @@ func (t teraClient) transferFiles(ctx context.Context, session teraSession, shar
 }
 
 func (t teraClient) createDir(ctx context.Context, session teraSession, dir string) error {
-	if session.JSToken == "" {
-		return fmt.Errorf("%w: reconnect the destination account with jsToken", errTeraWriteCredentials)
-	}
-	query := url.Values{"a": {"commit"}, "app_id": {"250528"}, "web": {"1"}, "channel": {"dubox"}, "clienttype": {"0"}, "jsToken": {session.JSToken}}
-	if session.BDSToken != "" {
-		query.Set("bdstoken", session.BDSToken)
-	}
-	_, err := t.browserJSON(ctx, session, http.MethodPost, "/api/create", query, url.Values{"path": {dir}, "isdir": {"1"}, "block_list": {"[]"}})
+	_, err := t.browserJSON(ctx, session, http.MethodPost, "/api/create", url.Values{"a": {"commit"}}, url.Values{"path": {dir}, "isdir": {"1"}, "block_list": {"[]"}})
 	return err
 }
 

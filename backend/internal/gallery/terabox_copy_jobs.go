@@ -226,11 +226,11 @@ func (t *teraService) executeCopyJob(ctx context.Context, j *teraCopyJob) error 
 	}
 	link, err := t.provider.shareFolder(ctx, source, j.SourcePath, 7)
 	if err != nil {
-		return err
+		return fmt.Errorf("Create source share: %w", err)
 	}
 	shareID, owner, _, err := t.provider.sharedFolder(ctx, target, link, j.SourceName)
 	if err != nil {
-		return err
+		return fmt.Errorf("Open source share from destination account: %w", err)
 	}
 	base := path.Join(j.TargetRoot, j.TempName)
 	rootFiles, rootComplete, rootErr := t.provider.listRoot(ctx, target, j.TargetRoot, 100)
@@ -412,7 +412,10 @@ func (t *teraService) ensureCopyDir(ctx context.Context, session teraSession, di
 			return fmt.Errorf("Destination path is a file: %s", dir)
 		}
 	}
-	return t.provider.createDir(ctx, session, dir)
+	if err := t.provider.createDir(ctx, session, dir); err != nil {
+		return fmt.Errorf("Create destination folder %q: %w", dir, err)
+	}
+	return nil
 }
 
 func (t *teraService) checkCopyRunning(ctx context.Context, id string) error {
@@ -471,7 +474,7 @@ func (t *teraService) copyBatch(ctx context.Context, j *teraCopyJob, target tera
 		ids = append(ids, j.Items[i].ID)
 	}
 	if err = t.provider.transferFiles(ctx, target, shareID, owner, ids, destination); err != nil {
-		return err
+		return fmt.Errorf("Transfer %d files into %q: %w", len(ids), destination, err)
 	}
 	for attempt := 0; attempt < 20; attempt++ {
 		select {

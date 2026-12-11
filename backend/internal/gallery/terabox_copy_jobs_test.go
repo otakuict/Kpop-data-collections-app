@@ -12,6 +12,7 @@ import (
 
 func TestTeraCopyScansNestedFoldersAndTransfersTwenty(t *testing.T) {
 	var transferIDs []int64
+	created := false
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/list":
@@ -36,6 +37,18 @@ func TestTeraCopyScansNestedFoldersAndTransfersTwenty(t *testing.T) {
 			if err := json.Unmarshal([]byte(r.Form.Get("fsidlist")), &transferIDs); err != nil {
 				t.Error(err)
 			}
+			_, _ = w.Write([]byte(`{"errno":0}`))
+		case "/api/create":
+			if r.URL.RawQuery != "a=commit" {
+				t.Errorf("create query = %q", r.URL.RawQuery)
+			}
+			if err := r.ParseForm(); err != nil {
+				t.Error(err)
+			}
+			if r.Form.Get("path") != "/Destination/New" || r.Form.Get("isdir") != "1" || r.Form.Get("block_list") != "[]" {
+				t.Errorf("create form = %v", r.Form)
+			}
+			created = true
 			_, _ = w.Write([]byte(`{"errno":0}`))
 		default:
 			t.Errorf("unexpected API path %s", r.URL.Path)
@@ -72,6 +85,12 @@ func TestTeraCopyScansNestedFoldersAndTransfersTwenty(t *testing.T) {
 	}
 	if len(transferIDs) != 20 {
 		t.Fatalf("transferred %d IDs", len(transferIDs))
+	}
+	if err = client.createDir(context.Background(), teraSession{Cookie: "ndus=test", JSToken: "possibly-stale"}, "/Destination/New"); err != nil {
+		t.Fatal(err)
+	}
+	if !created {
+		t.Fatal("create request was not sent")
 	}
 	if err = client.transferFiles(context.Background(), teraSession{JSToken: "token"}, 1, 2, append(ids, 30), "/Destination"); err == nil || !strings.Contains(err.Error(), "20") {
 		t.Fatalf("expected 20-file guard, got %v", err)
