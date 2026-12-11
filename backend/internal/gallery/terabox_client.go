@@ -40,12 +40,14 @@ func teraBrowserOrigin(host string) (string, error) {
 }
 
 type teraFile struct {
-	ID       int64  `json:"fs_id"`
-	Name     string `json:"server_filename"`
-	Path     string `json:"path"`
-	IsDir    int    `json:"isdir"`
-	Created  int64  `json:"server_ctime"`
-	Modified int64  `json:"server_mtime"`
+	ID       int64          `json:"fs_id"`
+	Name     string         `json:"server_filename"`
+	Path     string         `json:"path"`
+	IsDir    int            `json:"isdir"`
+	Size     *teraJSONInt64 `json:"size"`
+	MD5      string         `json:"md5"`
+	Created  int64          `json:"server_ctime"`
+	Modified int64          `json:"server_mtime"`
 }
 type teraPage struct {
 	Errno   *int       `json:"errno"`

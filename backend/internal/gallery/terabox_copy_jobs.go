@@ -16,10 +16,13 @@ import (
 )
 
 type teraCopyItem struct {
-	Path string `json:"path"`
-	ID   int64  `json:"id"`
-	Dir  bool   `json:"dir"`
-	Done bool   `json:"done"`
+	Path      string `json:"path"`
+	ID        int64  `json:"id"`
+	Dir       bool   `json:"dir"`
+	Done      bool   `json:"done"`
+	Submitted bool   `json:"submitted,omitempty"`
+	Size      *int64 `json:"size,omitempty"`
+	MD5       string `json:"md5,omitempty"`
 }
 
 type teraCopyJob struct {
@@ -233,9 +236,48 @@ func (t *teraService) executeCopyJob(ctx context.Context, j *teraCopyJob) error 
 			return err
 		}
 		j.Items = items
+		j.Total = 0
+		for _, item := range items {
+			if !item.Dir {
+				j.Total++
+			}
+		}
 		j.Phase = "copy"
 		if err = t.saveCopyJob(ctx, *j); err != nil {
 			return err
+		}
+	}
+	if j.Phase == "copy" {
+		needsMetadata := false
+		for _, item := range j.Items {
+			if !item.Dir && item.Size == nil && item.MD5 == "" {
+				needsMetadata = true
+				break
+			}
+		}
+		if needsMetadata {
+			fresh, scanErr := t.scanCopyFolder(ctx, source, j.SourcePath)
+			if scanErr != nil {
+				return scanErr
+			}
+			byPath := make(map[string]teraCopyItem, len(fresh))
+			for _, item := range fresh {
+				byPath[item.Path] = item
+			}
+			if len(byPath) != len(j.Items) {
+				return errors.New("Source folder changed since this copy job started; inspect it before resuming")
+			}
+			for i, item := range j.Items {
+				current, found := byPath[item.Path]
+				if !found || current.ID != item.ID || current.Dir != item.Dir {
+					return errors.New("Source folder changed since this copy job started; inspect it before resuming")
+				}
+				j.Items[i].Size = current.Size
+				j.Items[i].MD5 = current.MD5
+			}
+			if err = t.saveCopyJob(ctx, *j); err != nil {
+				return err
+			}
 		}
 	}
 	link, err := t.provider.shareFolder(ctx, source, j.SourcePath, 7)
@@ -309,10 +351,12 @@ func (t *teraService) executeCopyJob(ctx context.Context, j *teraCopyJob) error 
 		parentList = append(parentList, p)
 	}
 	sort.Strings(parentList)
+	type copyTask struct {
+		destination string
+		indices     []int
+	}
+	tasks := []copyTask{}
 	for _, parent := range parentList {
-		if err = t.checkCopyRunning(ctx, j.ID); err != nil {
-			return err
-		}
 		indices := []int{}
 		for i, item := range j.Items {
 			if !item.Dir && path.Dir(item.Path) == parent {
@@ -320,19 +364,71 @@ func (t *teraService) executeCopyJob(ctx context.Context, j *teraCopyJob) error 
 			}
 		}
 		for start := 0; start < len(indices); start += 20 {
-			if err = t.checkCopyRunning(ctx, j.ID); err != nil {
-				return err
-			}
 			end := min(start+20, len(indices))
-			batch := indices[start:end]
 			destination := base
 			if parent != "." {
 				destination = path.Join(base, parent)
 			}
-			if err = t.copyBatch(ctx, j, target, shareID, owner, destination, batch); err != nil {
-				return err
+			tasks = append(tasks, copyTask{destination: destination, indices: indices[start:end]})
+		}
+	}
+	var progressMu sync.Mutex
+	runPass := func() error {
+		queue := make(chan copyTask, len(tasks))
+		for _, task := range tasks {
+			queue <- task
+		}
+		close(queue)
+		failures := make(chan error, len(tasks))
+		var workers sync.WaitGroup
+		for worker := 0; worker < min(5, len(tasks)); worker++ {
+			workers.Add(1)
+			go func(stagger int) {
+				defer workers.Done()
+				if stagger > 0 {
+					select {
+					case <-ctx.Done():
+						return
+					case <-time.After(time.Duration(stagger) * 100 * time.Millisecond):
+					}
+				}
+				for task := range queue {
+					if err := t.checkCopyRunning(ctx, j.ID); err != nil {
+						failures <- err
+						return
+					}
+					if err := t.copyBatch(ctx, j, &progressMu, target, shareID, owner, task.destination, task.indices); err != nil {
+						failures <- err
+					}
+				}
+			}(worker)
+		}
+		workers.Wait()
+		close(failures)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		var first error
+		for failure := range failures {
+			if first == nil {
+				first = failure
 			}
 		}
+		return first
+	}
+	// Complete the fast pass, then audit and repair missing batches after every worker is idle.
+	firstErr := runPass()
+	if err = t.checkCopyRunning(ctx, j.ID); err != nil {
+		return err
+	}
+	if err = runPass(); err != nil {
+		return fmt.Errorf("Repair pass failed: %w", err)
+	}
+	if firstErr != nil && j.Completed < j.Total {
+		return fmt.Errorf("Copy pass failed: %w", firstErr)
+	}
+	if j.Completed != j.Total {
+		return fmt.Errorf("Destination has %d of %d verified files", j.Completed, j.Total)
 	}
 	if err = t.checkCopyRunning(ctx, j.ID); err != nil {
 		return err
@@ -395,7 +491,12 @@ func (t *teraService) scanCopyFolder(ctx context.Context, session teraSession, r
 			if rel == f.Path || len(rel) > 1800 {
 				return errors.New("Invalid source folder path")
 			}
-			items = append(items, teraCopyItem{Path: rel, ID: f.ID, Dir: f.IsDir == 1})
+			item := teraCopyItem{Path: rel, ID: f.ID, Dir: f.IsDir == 1, MD5: f.MD5}
+			if f.Size != nil {
+				size := int64(*f.Size)
+				item.Size = &size
+			}
+			items = append(items, item)
 			if len(items) > 50000 {
 				return errors.New("Folder exceeds the 50,000-item job limit")
 			}
@@ -447,7 +548,7 @@ func (t *teraService) checkCopyRunning(ctx context.Context, id string) error {
 	return nil
 }
 
-func (t *teraService) copyBatch(ctx context.Context, j *teraCopyJob, target teraSession, shareID, owner int64, destination string, indices []int) error {
+func (t *teraService) copyBatch(ctx context.Context, j *teraCopyJob, progressMu *sync.Mutex, target teraSession, shareID, owner int64, destination string, indices []int) error {
 	verify := func() ([]int, error) {
 		files, complete, err := t.provider.listRoot(ctx, target, destination, 100)
 		if err != nil {
@@ -456,18 +557,34 @@ func (t *teraService) copyBatch(ctx context.Context, j *teraCopyJob, target tera
 		if !complete {
 			return nil, errors.New("Destination listing is incomplete")
 		}
-		existing := map[string]bool{}
+		existing := map[string]teraFile{}
 		for _, f := range files {
-			existing[f.Name] = true
+			existing[f.Name] = f
 		}
 		missing := []int{}
+		verified := make(map[int]bool, len(indices))
 		for _, i := range indices {
-			if existing[path.Base(j.Items[i].Path)] {
-				j.Items[i].Done = true
-			} else {
-				j.Items[i].Done = false
+			item := j.Items[i]
+			file, found := existing[path.Base(item.Path)]
+			valid := found && file.IsDir == 0
+			if item.Size != nil {
+				valid = valid && file.Size != nil && int64(*file.Size) == *item.Size
+			}
+			if item.MD5 != "" {
+				valid = valid && file.MD5 != "" && strings.EqualFold(file.MD5, item.MD5)
+			}
+			if found && !valid {
+				return nil, fmt.Errorf("Destination file %q does not match source metadata; inspect it before retrying", path.Join(destination, path.Base(item.Path)))
+			}
+			verified[i] = valid
+			if !valid {
 				missing = append(missing, i)
 			}
+		}
+		progressMu.Lock()
+		defer progressMu.Unlock()
+		for i, valid := range verified {
+			j.Items[i].Done = valid
 		}
 		j.Completed = 0
 		for _, item := range j.Items {
@@ -488,10 +605,38 @@ func (t *teraService) copyBatch(ctx context.Context, j *teraCopyJob, target tera
 		return nil
 	}
 	ids := make([]int64, 0, len(missing))
+	toSend := make([]int, 0, len(missing))
+	progressMu.Lock()
 	for _, i := range missing {
-		ids = append(ids, j.Items[i].ID)
+		if !j.Items[i].Submitted {
+			ids = append(ids, j.Items[i].ID)
+			toSend = append(toSend, i)
+			j.Items[i].Submitted = true
+		}
+	}
+	if len(ids) > 0 {
+		err = t.saveCopyJob(ctx, *j)
+	}
+	progressMu.Unlock()
+	if err != nil {
+		return err
+	}
+	if len(ids) == 0 {
+		return fmt.Errorf("Transfer result is still pending for %d files in %q; no duplicate request was sent", len(missing), destination)
 	}
 	if err = t.provider.transferFiles(ctx, target, shareID, owner, ids, destination); err != nil {
+		var rejected *teraAPIError
+		if errors.As(err, &rejected) {
+			progressMu.Lock()
+			for _, i := range toSend {
+				j.Items[i].Submitted = false
+			}
+			saveErr := t.saveCopyJob(ctx, *j)
+			progressMu.Unlock()
+			if saveErr != nil {
+				return saveErr
+			}
+		}
 		return fmt.Errorf("Transfer %d files into %q: %w", len(ids), destination, err)
 	}
 	for attempt := 0; attempt < 20; attempt++ {
