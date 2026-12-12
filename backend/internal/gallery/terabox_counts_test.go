@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 )
 
@@ -31,5 +32,32 @@ func TestTeraCountFilesIncludesNestedFolders(t *testing.T) {
 	}
 	if count != 2 {
 		t.Fatalf("file count = %d, want 2", count)
+	}
+}
+
+func TestTeraCountFilesPaginatesBeyondTenThousandFiles(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		page, err := strconv.Atoi(r.URL.Query().Get("page"))
+		if err != nil || r.URL.Query().Get("dir") != "/Large" || page < 1 || page > 104 {
+			t.Errorf("unexpected request %s", r.URL.String())
+			return
+		}
+		limit := 100
+		if page == 104 {
+			limit = 42
+		}
+		list := make([]teraFile, 0, limit)
+		for i := 0; i < limit; i++ {
+			id := int64((page-1)*100 + i + 1)
+			name := strconv.FormatInt(id, 10) + ".jpg"
+			list = append(list, teraFile{ID: id, Name: name, Path: "/Large/" + name})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"errno": 0, "has_more": page < 104, "list": list})
+	}))
+	defer server.Close()
+	client := teraClient{baseURL: server.URL, client: server.Client()}
+	count, err := client.countFiles(context.Background(), teraSession{Cookie: "ndus=test"}, "/Large")
+	if err != nil || count != 10342 {
+		t.Fatalf("file count = %d, err = %v; want 10342", count, err)
 	}
 }

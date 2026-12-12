@@ -89,18 +89,28 @@ func (t *teraService) runFolderRecount(accountID int, scanID string) {
 		fail(err)
 		return
 	}
+	failedCount := 0
+	failures := []string{}
 	for i, folder := range folders {
-		folderCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		folderCtx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 		count, countErr := t.provider.countFiles(folderCtx, session, folder.Path)
 		cancel()
 		if countErr != nil {
-			fail(fmt.Errorf("%s: %w", folder.Name, countErr))
-			return
-		}
-		_, err = t.store.db.ExecContext(ctx, `INSERT INTO terabox_folder_snapshots(account_id,scan_id,file_id,name,path,modified_at,file_count) VALUES(?,?,?,?,?,?,?)`, accountID, scanID, folder.ID, folder.Name, folder.Path, folder.Modified, count)
-		if err != nil {
-			fail(err)
-			return
+			var sessionErr *teraSessionError
+			if errors.As(countErr, &sessionErr) {
+				fail(countErr)
+				return
+			}
+			failedCount++
+			if len(failures) < 3 {
+				failures = append(failures, fmt.Sprintf("%s: %v", folder.Name, countErr))
+			}
+		} else {
+			_, err = t.store.db.ExecContext(ctx, `INSERT INTO terabox_folder_snapshots(account_id,scan_id,file_id,name,path,modified_at,file_count) VALUES(?,?,?,?,?,?,?)`, accountID, scanID, folder.ID, folder.Name, folder.Path, folder.Modified, count)
+			if err != nil {
+				fail(err)
+				return
+			}
 		}
 		_, err = t.store.db.ExecContext(ctx, `UPDATE terabox_folder_scans SET completed=?,updated_at=? WHERE account_id=? AND active_id=?`, i+1, time.Now().UTC().Format(time.RFC3339Nano), accountID, scanID)
 		if err != nil {
@@ -108,12 +118,25 @@ func (t *teraService) runFolderRecount(accountID int, scanID string) {
 			return
 		}
 	}
+	status := "completed"
+	message := ""
+	if failedCount > 0 {
+		message = fmt.Sprintf("%d of %d folders could not be counted: %s", failedCount, len(folders), failures[0])
+		for _, detail := range failures[1:] {
+			message += "; " + detail
+		}
+		if failedCount == len(folders) {
+			fail(errors.New(message))
+			return
+		}
+		status = "partial"
+	}
 	tx, err := t.store.db.BeginTx(ctx, nil)
 	if err != nil {
 		fail(err)
 		return
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE terabox_folder_scans SET status='completed',published_id=active_id,error='',updated_at=? WHERE account_id=? AND active_id=? AND status='running'`, time.Now().UTC().Format(time.RFC3339Nano), accountID, scanID)
+	res, err := tx.ExecContext(ctx, `UPDATE terabox_folder_scans SET status=?,published_id=active_id,error=?,updated_at=? WHERE account_id=? AND active_id=? AND status='running'`, status, message, time.Now().UTC().Format(time.RFC3339Nano), accountID, scanID)
 	if err != nil {
 		_ = tx.Rollback()
 		fail(err)
@@ -148,7 +171,7 @@ func (t teraClient) countFiles(ctx context.Context, session teraSession, folderP
 		}
 		dir := queue[0]
 		queue = queue[1:]
-		files, complete, err := t.listRoot(ctx, session, dir, 100)
+		files, complete, err := t.listRoot(ctx, session, dir, 501)
 		if err != nil {
 			return 0, fmt.Errorf("Count files in %q: %w", dir, err)
 		}
