@@ -12,6 +12,7 @@ test('TeraBox workspace lists both accounts, renames and copies selected folders
   if(path==='/api/facets')return route.fulfill({json:{total:0,ready:0,complete:0,groups:[],sources:[]}});
   if(path==='/api/admin/terabox/accounts')return route.fulfill({json:{accounts:[{id:1,label:'First',root:'/A',configured:true},{id:2,label:'Second',root:'/B',configured:true},{id:3,label:'Third',root:'/C',configured:true}]}});
   if(path==='/api/admin/terabox/names'){calls.push({path,body});const id=body.accountId;return route.fulfill({json:{accountId:id,root:['','/A','/B','/C'][id],entries:[{fileId:id*11,name:`Album ${' ABC'[id]}`,path:`/${' ABC'[id]}/Album ${' ABC'[id]}`,isDir:true,modifiedAt:'2026-12-07T00:00:00Z'}],complete:true,scanned:1,warnings:[]}});}
+  if(path==='/api/admin/terabox/drive/count'){calls.push({path,body});return route.fulfill({json:{fileCount:body.accountId===1?1556:20}});}
   if(path==='/api/admin/terabox/drive/copy-jobs'&&request.method()==='GET'){jobPolls++;return route.fulfill({json:{jobs:jobsState}});}
   if(path==='/api/admin/terabox/drive/copy-jobs/job-1/cancel'){jobsState=[{...jobsState[0],status:'cancelled'}];return route.fulfill({json:jobsState[0]});}
   if(path==='/api/admin/terabox/drive/rename'||path==='/api/admin/terabox/drive/copy-jobs'){calls.push({path,body});if(path.endsWith('copy-jobs'))jobsState=[{id:'job-1',sourceName:'Album A',sourceAccount:1,targetAccount:body.targetAccountId,status:'failed',total:1556,completed:0,error:'TeraBox error 4000020'}];return route.fulfill({json:path.endsWith('copy-jobs')?{id:'job-1',status:'queued'}:{renamed:true}});}
@@ -23,6 +24,8 @@ test('TeraBox workspace lists both accounts, renames and copies selected folders
  await page.getByRole('link',{name:'TeraBox',exact:true}).click();
  await expect(page.getByRole('region',{name:'Folders in account 1'})).toContainText('Album A');
  await expect(page.getByRole('region',{name:'Folders in account 2'})).toContainText('Album B');
+ await expect(page.getByLabel('Files in Album A: 1556')).toBeVisible();
+ await expect(page.getByLabel('Files in Album B: 20')).toBeVisible();
  await expect(page.getByRole('img',{name:'Account 1 connected'})).toBeVisible();
  await expect(page.getByRole('img',{name:'Account 2 connected'})).toBeVisible();
  expect(await page.getByRole('region',{name:'Folders in account 1'}).evaluate(node=>getComputedStyle(node).overflowY)).toBe('auto');

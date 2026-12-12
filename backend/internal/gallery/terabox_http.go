@@ -189,6 +189,25 @@ func registerTeraBox(admin *gin.RouterGroup, store *Store, key string, sheet *Sh
 		}
 		c.JSON(200, names)
 	})
+	admin.POST("/terabox/drive/count", func(c *gin.Context) {
+		var input struct {
+			AccountID int    `json:"accountId"`
+			Path      string `json:"path"`
+		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 2048)
+		decoder := json.NewDecoder(c.Request.Body)
+		decoder.DisallowUnknownFields()
+		if decoder.Decode(&input) != nil || input.AccountID < 1 || len(input.Path) > 2000 {
+			c.JSON(400, gin.H{"error": "Choose a valid account and folder"})
+			return
+		}
+		count, err := service.folderFileCount(c.Request.Context(), input.AccountID, input.Path)
+		if err != nil {
+			c.JSON(502, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(200, gin.H{"accountId": input.AccountID, "path": input.Path, "fileCount": count})
+	})
 	admin.POST("/terabox/drive/rename", func(c *gin.Context) {
 		if !exclusive(c) {
 			return
