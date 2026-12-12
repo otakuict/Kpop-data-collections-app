@@ -22,6 +22,9 @@ func registerTeraBox(admin *gin.RouterGroup, store *Store, key string, sheet *Sh
 		if err := store.pauseInterruptedCopyJobs(context.Background()); err != nil {
 			log.Printf("TeraBox copy job recovery failed: %v", err)
 		}
+		if err := store.failInterruptedRecounts(context.Background()); err != nil {
+			log.Printf("TeraBox recount recovery failed: %v", err)
+		}
 	}
 	slot := make(chan struct{}, 1)
 	exclusive := func(c *gin.Context) bool {
@@ -189,24 +192,36 @@ func registerTeraBox(admin *gin.RouterGroup, store *Store, key string, sheet *Sh
 		}
 		c.JSON(200, names)
 	})
-	admin.POST("/terabox/drive/count", func(c *gin.Context) {
+	admin.POST("/terabox/drive/recount", func(c *gin.Context) {
 		var input struct {
-			AccountID int    `json:"accountId"`
-			Path      string `json:"path"`
+			AccountID int `json:"accountId"`
 		}
-		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 2048)
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1024)
 		decoder := json.NewDecoder(c.Request.Body)
 		decoder.DisallowUnknownFields()
-		if decoder.Decode(&input) != nil || input.AccountID < 1 || len(input.Path) > 2000 {
-			c.JSON(400, gin.H{"error": "Choose a valid account and folder"})
+		if decoder.Decode(&input) != nil || input.AccountID < 1 {
+			c.JSON(400, gin.H{"error": "Choose a valid account"})
 			return
 		}
-		count, err := service.folderFileCount(c.Request.Context(), input.AccountID, input.Path)
+		status, err := service.startFolderRecount(c.Request.Context(), input.AccountID)
 		if err != nil {
-			c.JSON(502, gin.H{"error": err.Error()})
+			c.JSON(409, gin.H{"error": err.Error()})
 			return
 		}
-		c.JSON(200, gin.H{"accountId": input.AccountID, "path": input.Path, "fileCount": count})
+		c.JSON(202, status)
+	})
+	admin.GET("/terabox/drive/recount/:account", func(c *gin.Context) {
+		accountID, err := strconv.Atoi(c.Param("account"))
+		if err != nil || accountID < 1 {
+			c.JSON(400, gin.H{"error": "Choose a valid account"})
+			return
+		}
+		status, err := service.folderScanStatus(c.Request.Context(), accountID)
+		if err != nil {
+			c.JSON(500, gin.H{"error": "Cannot read Re-count status"})
+			return
+		}
+		c.JSON(200, status)
 	})
 	admin.POST("/terabox/drive/rename", func(c *gin.Context) {
 		if !exclusive(c) {

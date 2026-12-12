@@ -11,8 +11,9 @@ test('TeraBox workspace lists both accounts, renames and copies selected folders
   if(path==='/api/sets')return route.fulfill({json:{items:[],total:0}});
   if(path==='/api/facets')return route.fulfill({json:{total:0,ready:0,complete:0,groups:[],sources:[]}});
   if(path==='/api/admin/terabox/accounts')return route.fulfill({json:{accounts:[{id:1,label:'First',root:'/A',configured:true},{id:2,label:'Second',root:'/B',configured:true},{id:3,label:'Third',root:'/C',configured:true}]}});
-  if(path==='/api/admin/terabox/names'){calls.push({path,body});const id=body.accountId;return route.fulfill({json:{accountId:id,root:['','/A','/B','/C'][id],entries:[{fileId:id*11,name:`Album ${' ABC'[id]}`,path:`/${' ABC'[id]}/Album ${' ABC'[id]}`,isDir:true,modifiedAt:'2026-12-07T00:00:00Z'}],complete:true,scanned:1,warnings:[]}});}
-  if(path==='/api/admin/terabox/drive/count'){calls.push({path,body});return route.fulfill({json:{fileCount:body.accountId===1?1556:20}});}
+  if(path==='/api/admin/terabox/names'){calls.push({path,body});const id=body.accountId;return route.fulfill({json:{accountId:id,root:['','/A','/B','/C'][id],entries:[{fileId:id*11,name:`Album ${' ABC'[id]}`,path:`/${' ABC'[id]}/Album ${' ABC'[id]}`,isDir:true,modifiedAt:'2026-12-07T00:00:00Z',...(id<3?{fileCount:id===1?1556:20}:{})}],complete:true,scanned:1,warnings:[]}});}
+  if(path.startsWith('/api/admin/terabox/drive/recount/')&&request.method()==='GET')return route.fulfill({json:{accountId:Number(path.split('/').at(-1)),status:'idle',total:0,completed:0,error:''}});
+  if(path==='/api/admin/terabox/drive/recount'){calls.push({path,body});return route.fulfill({json:{accountId:body.accountId,status:'running',total:1,completed:0,error:''}});}
   if(path==='/api/admin/terabox/drive/copy-jobs'&&request.method()==='GET'){jobPolls++;return route.fulfill({json:{jobs:jobsState}});}
   if(path==='/api/admin/terabox/drive/copy-jobs/job-1/cancel'){jobsState=[{...jobsState[0],status:'cancelled'}];return route.fulfill({json:jobsState[0]});}
   if(path==='/api/admin/terabox/drive/rename'||path==='/api/admin/terabox/drive/copy-jobs'){calls.push({path,body});if(path.endsWith('copy-jobs'))jobsState=[{id:'job-1',sourceName:'Album A',sourceAccount:1,targetAccount:body.targetAccountId,status:'failed',total:1556,completed:0,error:'TeraBox error 4000020'}];return route.fulfill({json:path.endsWith('copy-jobs')?{id:'job-1',status:'queued'}:{renamed:true}});}
@@ -23,6 +24,7 @@ test('TeraBox workspace lists both accounts, renames and copies selected folders
  await page.getByRole('button',{name:'Open the workspace'}).click();
  await page.getByRole('link',{name:'TeraBox',exact:true}).click();
  await expect(page.getByRole('region',{name:'Folders in account 1'})).toContainText('Album A');
+ expect(calls.filter(call=>call.path==='/api/admin/terabox/drive/recount')).toHaveLength(0);
  await expect(page.getByRole('region',{name:'Folders in account 2'})).toContainText('Album B');
  await expect(page.getByLabel('Files in Album A: 1556')).toBeVisible();
  await expect(page.getByLabel('Files in Album B: 20')).toBeVisible();
@@ -40,6 +42,7 @@ test('TeraBox workspace lists both accounts, renames and copies selected folders
  await expect(page.getByRole('status')).toContainText('Source folders remain in place');
  await page.getByLabel('Show account on right').selectOption('3');
  await expect(page.getByRole('region',{name:'Folders in account 3'})).toContainText('Album C');
+ await expect(page.getByLabel('File count unavailable for Album C')).toBeVisible();
  await page.getByRole('checkbox',{name:'Select Album A in account 1'}).check();
  await page.getByRole('button',{name:'Copy gradually to account 3'}).click();
  expect(calls.filter(call=>call.path.endsWith('copy-jobs')).at(-1).body).toEqual({accountId:1,targetAccountId:3,fileId:11});
@@ -52,4 +55,7 @@ test('TeraBox workspace lists both accounts, renames and copies selected folders
  expect(jobPolls).toBe(stoppedPolls);
  await page.getByRole('button',{name:'Cancel'}).click();
  await expect(page.getByText('Album A · Account 1 → 3 · cancelled')).toBeVisible();
+ await page.getByRole('region',{name:'Folders in account 3'}).first().getByText('Album C').waitFor();
+ await page.getByRole('button',{name:'Re-count'}).first().click();
+ expect(calls.filter(call=>call.path==='/api/admin/terabox/drive/recount').at(-1).body).toEqual({accountId:3});
 });

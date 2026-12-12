@@ -12,6 +12,7 @@ type teraNameEntry struct {
 	Name       string `json:"name"`
 	Path       string `json:"path"`
 	IsDir      bool   `json:"isDir"`
+	FileCount  *int   `json:"fileCount,omitempty"`
 }
 
 type teraNames struct {
@@ -83,8 +84,35 @@ func (t *teraService) names(ctx context.Context, accountID, days int) (teraNames
 	result.Scanned = listing.scanned
 	result.Complete = listing.complete
 	result.Warnings = listing.warnings
+	type cachedCount struct {
+		path  string
+		count int
+	}
+	counts := map[int64]cachedCount{}
+	rows, err := t.store.db.QueryContext(ctx, `SELECT f.file_id,f.path,f.file_count FROM terabox_folder_snapshots f JOIN terabox_folder_scans s ON s.account_id=f.account_id AND s.published_id=f.scan_id WHERE f.account_id=?`, accountID)
+	if err != nil {
+		return result, err
+	}
+	for rows.Next() {
+		var id int64
+		var item cachedCount
+		if err = rows.Scan(&id, &item.path, &item.count); err != nil {
+			rows.Close()
+			return result, err
+		}
+		counts[id] = item
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return result, err
+	}
 	for _, file := range listing.files {
 		entry := teraNameEntry{FileID: file.ID, Name: file.Name, Path: file.Path, IsDir: file.IsDir == 1}
+		if cached, ok := counts[file.ID]; ok && cached.path == file.Path {
+			value := cached.count
+			entry.FileCount = &value
+		}
 		if file.Modified > 0 {
 			entry.ModifiedAt = time.Unix(file.Modified, 0).UTC().Format(time.RFC3339)
 		}

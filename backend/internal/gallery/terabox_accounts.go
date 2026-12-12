@@ -36,6 +36,8 @@ func (s *Store) initTeraBox(ctx context.Context) error {
  CREATE TABLE IF NOT EXISTS terabox_previews(id TEXT PRIMARY KEY,account_id INTEGER NOT NULL,account_revision TEXT NOT NULL,expires_at INTEGER NOT NULL,payload TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS terabox_imports(account_id INTEGER NOT NULL,file_id INTEGER NOT NULL,state TEXT NOT NULL,set_id INTEGER,title TEXT NOT NULL,group_name TEXT NOT NULL,error TEXT NOT NULL DEFAULT '',PRIMARY KEY(account_id,file_id));
  CREATE TABLE IF NOT EXISTS terabox_copy_jobs(id TEXT PRIMARY KEY,source_account INTEGER NOT NULL,target_account INTEGER NOT NULL,source_file_id INTEGER NOT NULL,source_path TEXT NOT NULL,source_name TEXT NOT NULL,target_root TEXT NOT NULL,temp_name TEXT NOT NULL,status TEXT NOT NULL,phase TEXT NOT NULL DEFAULT 'scan',items TEXT NOT NULL DEFAULT '[]',completed INTEGER NOT NULL DEFAULT 0,error TEXT NOT NULL DEFAULT '',updated_at TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS terabox_folder_snapshots(account_id INTEGER NOT NULL,scan_id TEXT NOT NULL,file_id INTEGER NOT NULL,name TEXT NOT NULL,path TEXT NOT NULL,modified_at INTEGER NOT NULL DEFAULT 0,file_count INTEGER NOT NULL,PRIMARY KEY(account_id,scan_id,file_id));
+ CREATE TABLE IF NOT EXISTS terabox_folder_scans(account_id INTEGER PRIMARY KEY,active_id TEXT NOT NULL DEFAULT '',published_id TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'idle',total INTEGER NOT NULL DEFAULT 0,completed INTEGER NOT NULL DEFAULT 0,error TEXT NOT NULL DEFAULT '',updated_at TEXT NOT NULL);
  `)
 	if err != nil {
 		return err
