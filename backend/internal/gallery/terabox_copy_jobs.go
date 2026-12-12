@@ -416,13 +416,19 @@ func (t *teraService) executeCopyJob(ctx context.Context, j *teraCopyJob) error 
 		}
 		return first
 	}
-	// Complete the fast pass, then audit and repair missing batches after every worker is idle.
+	// Each batch verifies its files after transfer. Only revisit batches when
+	// some files are still missing; a full second pass repeats costly listings.
 	firstErr := runPass()
 	if err = t.checkCopyRunning(ctx, j.ID); err != nil {
 		return err
 	}
-	if err = runPass(); err != nil {
-		return fmt.Errorf("Repair pass failed: %w", err)
+	if firstErr != nil && j.Completed == j.Total {
+		return fmt.Errorf("Copy pass verification failed: %w", firstErr)
+	}
+	if j.Completed != j.Total {
+		if err = runPass(); err != nil {
+			return fmt.Errorf("Repair pass failed: %w", err)
+		}
 	}
 	if firstErr != nil && j.Completed < j.Total {
 		return fmt.Errorf("Copy pass failed: %w", firstErr)

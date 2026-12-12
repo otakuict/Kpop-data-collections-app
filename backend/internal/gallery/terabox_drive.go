@@ -72,15 +72,18 @@ func (t teraClient) browserJSON(ctx context.Context, session teraSession, method
 	}
 	response, err := loggedDo(t.client, req)
 	if err != nil {
-		return nil, errors.New("TeraBox connection failed; reconnect the account")
+		return nil, fmt.Errorf("TeraBox %s connection failed; check network and session", endpoint)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != 200 {
 		return nil, fmt.Errorf("TeraBox returned HTTP %d", response.StatusCode)
 	}
-	raw, err := io.ReadAll(io.LimitReader(response.Body, (2<<20)+1))
-	if err != nil || len(raw) > 2<<20 {
-		return nil, errors.New("TeraBox response exceeded limit")
+	raw, err := io.ReadAll(io.LimitReader(response.Body, (4<<20)+1))
+	if err != nil {
+		return nil, fmt.Errorf("TeraBox %s response read failed", endpoint)
+	}
+	if len(raw) > 4<<20 {
+		return nil, fmt.Errorf("TeraBox %s response exceeded 4 MiB limit", endpoint)
 	}
 	var result map[string]json.RawMessage
 	if json.Unmarshal(raw, &result) != nil {

@@ -3,6 +3,7 @@ package gallery
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -94,6 +95,28 @@ func TestTeraCopyScansNestedFoldersAndTransfersTwenty(t *testing.T) {
 	}
 	if err = client.transferFiles(context.Background(), teraSession{JSToken: "token"}, 1, 2, append(ids, 30), "/Destination"); err == nil || !strings.Contains(err.Error(), "20") {
 		t.Fatalf("expected 20-file guard, got %v", err)
+	}
+}
+
+func TestTeraListMarksTemporaryServerFailureForReadRetry(t *testing.T) {
+	attempts := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts++
+		if attempts <= 2 {
+			http.Error(w, "busy", http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write([]byte(`{"errno":0,"list":[],"has_more":false}`))
+	}))
+	defer server.Close()
+	client := teraClient{baseURL: server.URL, client: server.Client()}
+	_, err := client.list(context.Background(), teraSession{Cookie: "ndus=test", JSToken: "secret-token"}, "/Album", 1)
+	if !errors.Is(err, errTeraTransient) || strings.Contains(err.Error(), "secret-token") {
+		t.Fatalf("unexpected retry error: %v", err)
+	}
+	entries, complete, err := client.listRoot(context.Background(), teraSession{Cookie: "ndus=test"}, "/Album", 1)
+	if err != nil || !complete || len(entries) != 0 || attempts != 3 {
+		t.Fatalf("read retry failed: entries=%v complete=%v err=%v attempts=%d", entries, complete, err, attempts)
 	}
 }
 

@@ -24,6 +24,8 @@ type teraClient struct {
 
 type teraSessionError struct{}
 
+var errTeraTransient = errors.New("TeraBox read request failed temporarily")
+
 func (*teraSessionError) Error() string {
 	return "TeraBox rejected this account session (errno -6). Match the account's API host to the browser /api/list request, then copy its complete Cookie and jsToken, save the session, and scan again."
 }
@@ -85,15 +87,21 @@ func (t teraClient) list(ctx context.Context, session teraSession, dir string, p
 	req.Header.Set("Accept", "application/json")
 	response, err := loggedDo(t.client, req)
 	if err != nil {
-		return result, errors.New("TeraBox connection failed; check network and reconnect the session")
+		return result, fmt.Errorf("%w: /api/list connection", errTeraTransient)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != 200 {
+		if response.StatusCode == 429 || response.StatusCode >= 500 {
+			return result, fmt.Errorf("%w: /api/list returned HTTP %d", errTeraTransient, response.StatusCode)
+		}
 		return result, fmt.Errorf("TeraBox returned HTTP %d; reconnect the account if the session expired", response.StatusCode)
 	}
-	b, err := io.ReadAll(io.LimitReader(response.Body, (4<<20)+1))
-	if err != nil || len(b) > 4<<20 {
-		return result, errors.New("TeraBox response exceeded limit")
+	b, err := io.ReadAll(io.LimitReader(response.Body, (8<<20)+1))
+	if err != nil {
+		return result, fmt.Errorf("%w: /api/list response read", errTeraTransient)
+	}
+	if len(b) > 8<<20 {
+		return result, errors.New("TeraBox /api/list response exceeded 8 MiB limit")
 	}
 	if json.Unmarshal(b, &result) != nil || result.Errno == nil {
 		return result, errors.New("TeraBox did not return a file list; reconnect the account")
@@ -175,7 +183,19 @@ func (t teraClient) listRoot(ctx context.Context, session teraSession, root stri
 	dir := path.Clean(root)
 	ids := map[int64]bool{}
 	for pageNumber := 1; pageNumber <= budget; pageNumber++ {
-		page, err := t.list(ctx, session, dir, pageNumber)
+		var page teraPage
+		var err error
+		for attempt := 0; attempt < 3; attempt++ {
+			page, err = t.list(ctx, session, dir, pageNumber)
+			if err == nil || !errors.Is(err, errTeraTransient) || attempt == 2 {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				return nil, false, ctx.Err()
+			case <-time.After(time.Duration(attempt+1) * time.Second):
+			}
+		}
 		if err != nil {
 			return nil, false, err
 		}
