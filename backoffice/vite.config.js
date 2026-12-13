@@ -2,7 +2,9 @@ import { defineConfig, loadEnv } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 
 export default defineConfig(({ mode }) => {
-  const proxy = { '/api': { target: process.env.API_PROXY || loadEnv(mode, process.cwd(), 'API_PROXY').API_PROXY || 'http://127.0.0.1:8080', changeOrigin: true } };
+  const env = loadEnv(mode, process.cwd(), 'API_PROXY');
+  const cookie = process.env.API_PROXY_COOKIE || loadEnv(mode, process.cwd(), 'API_PROXY_COOKIE').API_PROXY_COOKIE;
+  const proxy = { '/api': { target: process.env.API_PROXY || env.API_PROXY || 'http://127.0.0.1:8080', changeOrigin: true, ...(cookie && { headers: { Cookie: cookie } }) } };
   return {
     plugins: [svelte()],
     base: process.env.VITE_BASE_PATH || '/',
