@@ -1,24 +1,20 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 
-const proxy = {
-  '/api': {
-    target: process.env.API_PROXY || 'http://127.0.0.1:8080',
-    changeOrigin: true,
-  },
-};
-
-export default defineConfig({
-  plugins: [svelte()],
-  server: {
-    proxy,
-    watch: {
-      usePolling: process.env.VITE_USE_POLLING === 'true',
-      interval: 300,
+export default defineConfig(({ mode }) => {
+  const proxy = { '/api': { target: process.env.API_PROXY || loadEnv(mode, process.cwd(), 'API_PROXY').API_PROXY || 'http://127.0.0.1:8080', changeOrigin: true } };
+  return {
+    plugins: [svelte()],
+    server: {
+      proxy,
+      watch: {
+        usePolling: process.env.VITE_USE_POLLING === 'true',
+        interval: 300,
+      },
+      hmr: process.env.HMR_CLIENT_PORT
+        ? { clientPort: Number(process.env.HMR_CLIENT_PORT) }
+        : undefined,
     },
-    hmr: process.env.HMR_CLIENT_PORT
-      ? { clientPort: Number(process.env.HMR_CLIENT_PORT) }
-      : undefined,
-  },
-  preview: { proxy },
+    preview: { proxy },
+  };
 });
