@@ -1,9 +1,9 @@
 $cloudflared = 'D:\Programfile\cloudflared\cloudflared.exe'
-$site = 'https://gallery.siggumaseven.men'
+$site = 'https://gallery.siggumaseven.men/backoffice/'
 
 if (-not (Test-Path -LiteralPath $cloudflared)) { throw "cloudflared not found at $cloudflared" }
 & $cloudflared access login --quiet $site
-if ($LASTEXITCODE -ne 0) { throw 'Cloudflare Access login failed' }
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $token = (& $cloudflared access token $site | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or $token -notmatch '^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$') { throw 'Could not read Cloudflare Access token' }
