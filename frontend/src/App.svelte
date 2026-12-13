@@ -20,7 +20,7 @@
  let preferencePersisted=false, presenceRequest, cookieRemoval=Promise.resolve();
  let view=$state(initial.get('view')==='table'?'table':'cards'), guide=$state(false), guideHidden=$state(false);
  let activeRequest, timer, queryVersion=0;
- let cardOrigin;
+ let cardOrigin,dialogNode,openingAnimation,closing=false;
  const sections=$derived(groupSets(items,by));
  const filtered=$derived(Boolean(q||group||ribbon||from||to));
  const backoffice=import.meta.env.VITE_BACKOFFICE_URL || 'http://localhost:5174';
@@ -104,26 +104,36 @@
  function reset(){q='';group='';ribbon='';from='';to='';sort='newest';}
  function chooseGroup(name){group=name;}
  function open(set,index=0){cardOrigin=document.querySelector(`[data-set-id="${set.id}"]`)?.getBoundingClientRect();selected=set;imageIndex=index;landscape=false;}
- function close(){selected=null;about=false;}
+ function close(event){
+  event?.preventDefault?.();
+  if(closing)return;
+  if(!selected||!cardOrigin||!dialogNode||window.matchMedia('(prefers-reduced-motion: reduce)').matches){selected=null;about=false;return;}
+  closing=true;
+  const done=()=>{selected=null;about=false;closing=false;};
+  const animation=openingAnimation?.playState==='running'
+   ? openingAnimation
+   : dialogNode.animate(genieFrames(cardOrigin,dialogNode.getBoundingClientRect()),{duration:560,easing:'ease-in-out',direction:'reverse'});
+  if(animation===openingAnimation)animation.reverse();
+  animation.finished.then(done,done);
+ }
  function moveImage(direction){imageIndex=(imageIndex+direction+selected.images.length)%selected.images.length;landscape=false;}
  function imageLoaded(event){landscape=event.currentTarget.naturalWidth>event.currentTarget.naturalHeight;}
  function showGuide(){close();guideHidden=!shouldShowGuide();guide=true;}
  function closeGuide(hidden){saveGuidePreference(hidden);guideHidden=hidden;guide=false;}
  function keydown(e){if(e.key==='Escape')close();if(selected?.images.length>1&&e.key==='ArrowRight')moveImage(1);if(selected?.images.length>1&&e.key==='ArrowLeft')moveImage(-1);}
- function modal(node){
-  node.showModal();
-  if(cardOrigin&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches){
-   const target=node.getBoundingClientRect(),source=cardOrigin;
+ function genieFrames(source,target){
    const dx=source.left+source.width/2-target.left-target.width/2,dy=source.top+source.height/2-target.top-target.height/2;
-   node.animate([
+   return [
     {offset:0,transform:`translate(${dx}px,${dy}px) scale(${source.width/target.width},${source.height/target.height})`,clipPath:'polygon(0 0,100% 0,100% 100%,0 100%)',opacity:.55},
     {offset:.55,transform:`translate(${dx*.38}px,${dy*.48}px) scale(.8,.64) skewX(${dx<0?-8:8}deg)`,clipPath:'polygon(0 0,100% 8%,96% 100%,4% 91%)',opacity:1},
     {offset:.82,transform:'scale(1.02,.97)',clipPath:'polygon(0 0,100% 0,100% 100%,0 100%)'},
     {offset:1,transform:'none',clipPath:'polygon(0 0,100% 0,100% 100%,0 100%)'}
-   ],{duration:560,easing:'ease-in-out'});
-  }
-  cardOrigin=null;
-  return {destroy(){node.close();}};
+   ];
+ }
+ function modal(node){
+  node.showModal();dialogNode=node;
+  if(cardOrigin&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches)openingAnimation=node.animate(genieFrames(cardOrigin,node.getBoundingClientRect()),{duration:560,easing:'ease-in-out'});
+  return {destroy(){openingAnimation?.cancel();openingAnimation=null;dialogNode=null;cardOrigin=null;node.close();}};
  }
 </script>
 

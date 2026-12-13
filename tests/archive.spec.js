@@ -23,7 +23,7 @@ test('back-office keeps its JWT after refresh and clears it on sign out',async({
 });
 
 test('gallery filters real seed records, groups dates, opens details, and handles empty results',async({page},testInfo)=>{
- await page.addInitScript(()=>{const animate=Element.prototype.animate;Element.prototype.animate=function(frames,options){if(this.tagName==='DIALOG')window.__modalFrames=frames;return animate.call(this,frames,options);};});
+ await page.addInitScript(()=>{const animate=Element.prototype.animate;Element.prototype.animate=function(frames,options){if(this.tagName==='DIALOG'){window.__modalFrames=frames;window.__modalDirection=options.direction;}return animate.call(this,frames,options);};});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('/');
  await expect(page.locator('.gallery-card')).toHaveCount(24);await expect(page.getByRole('region',{name:'Archive introduction'}).getByRole('heading',{level:1})).toBeVisible();
  await page.screenshot({path:`test-results/gallery-${testInfo.project.name}.png`,fullPage:true});
@@ -31,7 +31,7 @@ test('gallery filters real seed records, groups dates, opens details, and handle
  if(testInfo.project.name==='mobile')await page.getByRole('button',{name:'Filters',exact:true}).click();
  await page.getByLabel('From date').fill('2026-09-15');await page.getByLabel('To date').fill('2026-09-15');await expect(page.locator('.gallery-card')).toHaveCount(1);
  await page.getByLabel('Group by').selectOption('date');await expect(page.locator('.section-label')).toContainText('15 Sep 2026');
- await page.getByRole('button',{name:'View 260915 Karina kdata',exact:true}).click();await expect(page.getByRole('dialog')).toBeVisible();expect(await page.evaluate(()=>window.__modalFrames?.length)).toBe(4);await expect(page.getByRole('link',{name:'Open example post'})).toHaveAttribute('href',/ganknow/);await page.getByRole('button',{name:'Close dialog'}).click();
+ await page.getByRole('button',{name:'View 260915 Karina kdata',exact:true}).click();await expect(page.getByRole('dialog')).toBeVisible();expect(await page.evaluate(()=>window.__modalFrames?.length)).toBe(4);await expect(page.getByRole('link',{name:'Open example post'})).toHaveAttribute('href',/ganknow/);await page.getByRole('dialog').evaluate(node=>Promise.all(node.getAnimations().map(animation=>animation.finished)));await page.getByRole('button',{name:'Close dialog'}).click();expect(await page.evaluate(()=>window.__modalDirection)).toBe('reverse');await expect(page.getByRole('dialog')).toHaveCount(0);
  await page.getByLabel('Search image sets').fill('this-does-not-exist');await expect(page.getByRole('heading',{name:'No moments found'})).toBeVisible();await page.getByRole('button',{name:'Reset filters'}).click();await expect(page.locator('.gallery-card')).toHaveCount(24);
  expect(errors).toEqual([]);
 });
