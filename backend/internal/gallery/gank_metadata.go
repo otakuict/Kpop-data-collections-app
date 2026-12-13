@@ -124,6 +124,6 @@ func parseGankMetadata(body []byte, facets Facets) (gankMetadata, error) {
 			break
 		}
 	}
-	result.Name += " " + result.Source
+	result.Name = date.Format("060102") + " " + result.Name + " " + result.Source
 	return result, nil
 }
