@@ -165,7 +165,7 @@ func TestAdminAuthManualUploadAndFilterFlow(t *testing.T) {
 		t.Fatalf("image not attached %#v", x)
 	}
 	w = call("GET", x.Images[0].URL, nil, false)
-	if w.Code != 200 || w.Header().Get("Content-Type") != "image/jpeg" || len(w.Body.Bytes()) == 0 {
+	if w.Code != 200 || w.Header().Get("Content-Type") != "image/webp" || len(w.Body.Bytes()) == 0 {
 		t.Fatal("stored image not served")
 	}
 	w = call("GET", "/api/sets?group=aespa&from=2026-09-15&to=2026-09-15", nil, false)
