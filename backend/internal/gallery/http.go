@@ -183,6 +183,7 @@ func RouterWithSheetSync(store *Store, token string, sheetSync *SheetSync) *gin.
 		c.Next()
 	})
 	registerExampleFinder(admin)
+	registerGankMetadata(admin, store)
 	registerTeraBox(admin, store, token, sheetSync, &sheetSyncActive)
 	admin.GET("/analytics", func(c *gin.Context) {
 		days, err := strconv.Atoi(c.DefaultQuery("days", "30"))
