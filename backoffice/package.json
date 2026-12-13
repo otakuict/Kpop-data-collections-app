@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
+    "dev:prod": "powershell -ExecutionPolicy Bypass -File ./dev-prod.ps1",
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0",
     "check": "svelte-check --fail-on-warnings"
