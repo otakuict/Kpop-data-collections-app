@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"unicode"
 
@@ -26,17 +27,22 @@ func registerGankMetadata(admin *gin.RouterGroup, store *Store) {
 		}
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
 		if c.ShouldBindJSON(&input) != nil {
-			c.JSON(400, gin.H{"error": "Enter a Gank post URL"})
+			c.JSON(400, gin.H{"error": "Enter a Gank post or service URL"})
 			return
 		}
 		link, ok := exampleGankURL(input.URL)
-		if !ok || !strings.HasPrefix(link, "https://ganknow.com/post/") {
-			c.JSON(400, gin.H{"error": "Enter a public Gank post URL"})
+		slug, service := gankServiceSlug(link)
+		if !ok || (!strings.HasPrefix(link, "https://ganknow.com/post/") && !service) {
+			c.JSON(400, gin.H{"error": "Enter a public Gank post or service URL"})
 			return
 		}
-		body, mime, err := fetchDocument(c.Request.Context(), store, link)
-		if err != nil || !strings.Contains(mime, "html") {
-			c.JSON(502, gin.H{"error": "Could not read the Gank post"})
+		fetchURL := link
+		if service {
+			fetchURL = "https://api.ganknow.com/v1/catalogs/services/slug/" + url.PathEscape(slug)
+		}
+		body, mime, err := fetchDocument(c.Request.Context(), store, fetchURL)
+		if err != nil || (service && !strings.Contains(mime, "json")) || (!service && !strings.Contains(mime, "html")) {
+			c.JSON(502, gin.H{"error": "Could not read the Gank page"})
 			return
 		}
 		facets, err := store.Facets(c.Request.Context())
@@ -44,7 +50,12 @@ func registerGankMetadata(admin *gin.RouterGroup, store *Store) {
 			c.JSON(500, gin.H{"error": "Could not read gallery groups"})
 			return
 		}
-		result, err := parseGankMetadata(body, facets)
+		var result gankMetadata
+		if service {
+			result, err = parseGankServiceMetadata(body, slug, facets)
+		} else {
+			result, err = parseGankMetadata(body, facets)
+		}
 		if err != nil {
 			c.JSON(422, gin.H{"error": err.Error()})
 			return
@@ -82,13 +93,50 @@ func parseGankMetadata(body []byte, facets Facets) (gankMetadata, error) {
 	}
 	visit(doc)
 	post, seller, ok := strings.Cut(strings.TrimSuffix(title, " on Gank"), " by ")
-	date, validDate := titleSetDate(post)
-	if !ok || !validDate || len(post) <= 6 || strings.TrimSpace(seller) == "" {
+	if !ok {
+		return result, errors.New("The post title has no seller")
+	}
+	return metadataFromTitle(post, seller, facets)
+}
+
+func parseGankServiceMetadata(body []byte, slug string, facets Facets) (gankMetadata, error) {
+	var response struct {
+		Data struct {
+			Name string `json:"name"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &response); err != nil {
+		return gankMetadata{}, err
+	}
+	parts := strings.Split(slug, "-")
+	for i := 2; i < len(parts); i++ {
+		if len(parts[i]) == 6 {
+			if _, ok := titleSetDate(parts[i]); ok {
+				return metadataFromTitle(response.Data.Name, strings.Join(parts[1:i], "-"), facets)
+			}
+		}
+	}
+	return gankMetadata{}, errors.New("The service link has no usable set date or seller")
+}
+
+func metadataFromTitle(post, seller string, facets Facets) (gankMetadata, error) {
+	result := gankMetadata{}
+	var dateToken string
+	for _, word := range strings.Fields(post) {
+		if len(word) == 6 {
+			if _, ok := titleSetDate(word); ok {
+				dateToken = word
+				break
+			}
+		}
+	}
+	date, validDate := titleSetDate(dateToken)
+	if !validDate || strings.TrimSpace(seller) == "" {
 		return result, errors.New("The post title has no usable set date or seller")
 	}
 	result.SetDate = date.Format("2006-01-02")
 	result.Source = strings.ToLower(strings.TrimSpace(seller))
-	post = strings.TrimSpace(post[6:])
+	post = strings.TrimSpace(post[strings.Index(post, dateToken)+6:])
 	result.Name = post
 	var seed struct {
 		Groups map[string][]artistMember `json:"groups"`
@@ -96,6 +144,14 @@ func parseGankMetadata(body []byte, facets Facets) (gankMetadata, error) {
 	if err := json.Unmarshal(artistRosterSeed, &seed); err != nil {
 		return result, err
 	}
+	for group := range seed.Groups {
+		if len(post) > len(group) && strings.EqualFold(post[:len(group)], group) && post[len(group)] == ' ' {
+			post = strings.TrimSpace(post[len(group):])
+			result.Group = group
+			break
+		}
+	}
+	result.Name = post
 	best := 0
 	for group, members := range seed.Groups {
 		for _, member := range members {
