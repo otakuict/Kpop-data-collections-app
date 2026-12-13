@@ -1,6 +1,6 @@
 # GitOps deployment on the private K3s server
 
-The three source workflows remain independent. A successful `main` build pushes a full commit-SHA image to Docker Hub, then sends `image-published` to `otakuict/private-server-devops`. That repository opens one image update PR per service; a human reviews and merges it. Argo CD deploys the selected tag after merge.
+The three source workflows remain independent. A successful `main` build pushes a full commit-SHA image to Docker Hub, then sends `image-published` to `otakuict/private-server-devops`. That repository opens one image update PR per service. For BIAS Archive, the bot merges after GitOps validation passes; failed checks leave the PR open. Argo CD deploys the selected tag after merge.
 
 Before merging the GitOps workflow change, set these GitHub repository variables:
 
