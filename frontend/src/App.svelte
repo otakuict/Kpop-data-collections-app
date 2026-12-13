@@ -20,6 +20,7 @@
  let preferencePersisted=false, presenceRequest, cookieRemoval=Promise.resolve();
  let view=$state(initial.get('view')==='table'?'table':'cards'), guide=$state(false), guideHidden=$state(false);
  let activeRequest, timer, queryVersion=0;
+ let cardOrigin;
  const sections=$derived(groupSets(items,by));
  const filtered=$derived(Boolean(q||group||ribbon||from||to));
  const backoffice=import.meta.env.VITE_BACKOFFICE_URL || 'http://localhost:5174';
@@ -102,14 +103,28 @@
  }
  function reset(){q='';group='';ribbon='';from='';to='';sort='newest';}
  function chooseGroup(name){group=name;}
- function open(set,index=0){selected=set;imageIndex=index;landscape=false;}
+ function open(set,index=0){cardOrigin=document.querySelector(`[data-set-id="${set.id}"]`)?.getBoundingClientRect();selected=set;imageIndex=index;landscape=false;}
  function close(){selected=null;about=false;}
  function moveImage(direction){imageIndex=(imageIndex+direction+selected.images.length)%selected.images.length;landscape=false;}
  function imageLoaded(event){landscape=event.currentTarget.naturalWidth>event.currentTarget.naturalHeight;}
  function showGuide(){close();guideHidden=!shouldShowGuide();guide=true;}
  function closeGuide(hidden){saveGuidePreference(hidden);guideHidden=hidden;guide=false;}
  function keydown(e){if(e.key==='Escape')close();if(selected?.images.length>1&&e.key==='ArrowRight')moveImage(1);if(selected?.images.length>1&&e.key==='ArrowLeft')moveImage(-1);}
- function modal(node){node.showModal();return {destroy(){node.close();}};}
+ function modal(node){
+  node.showModal();
+  if(cardOrigin&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches){
+   const target=node.getBoundingClientRect(),source=cardOrigin;
+   const dx=source.left+source.width/2-target.left-target.width/2,dy=source.top+source.height/2-target.top-target.height/2;
+   node.animate([
+    {offset:0,transform:`translate(${dx}px,${dy}px) scale(${source.width/target.width},${source.height/target.height})`,clipPath:'polygon(0 0,100% 0,100% 100%,0 100%)',opacity:.55},
+    {offset:.55,transform:`translate(${dx*.38}px,${dy*.48}px) scale(.8,.64) skewX(${dx<0?-8:8}deg)`,clipPath:'polygon(0 0,100% 8%,96% 100%,4% 91%)',opacity:1},
+    {offset:.82,transform:'scale(1.02,.97)',clipPath:'polygon(0 0,100% 0,100% 100%,0 100%)'},
+    {offset:1,transform:'none',clipPath:'polygon(0 0,100% 0,100% 100%,0 100%)'}
+   ],{duration:560,easing:'ease-in-out'});
+  }
+  cardOrigin=null;
+  return {destroy(){node.close();}};
+ }
 </script>
 
 <svelte:window onkeydown={keydown}/>
@@ -158,7 +173,7 @@
    {#if error}<div class="status error" role="alert"><CircleHelp size={25}/><h3>Couldn't load the archive</h3><p>{error}</p><button onclick={()=>load({q,group,ribbon,from,to,sort})}>Try again</button></div>
    {:else if loading}<div class="gallery-grid" aria-label="Loading image sets">{#each Array(6) as _}<div class="skeleton-card"><div></div><span></span><span></span></div>{/each}</div>
    {:else if !items.length}<div class="status"><Search size={30}/><h3>No moments found</h3><p>Try another artist, name, or date range.</p><button onclick={reset}>Reset filters <ArrowRight size={16}/></button></div>
-   {:else}<div id="collection-results">{#each sections as section (section.label)}{#if section.label}<h3 class="section-label">{section.label}<span>{section.items.length} SETS LOADED</span></h3>{/if}{#if view==='table'}<GalleryTable items={section.items} onopen={open}/>{:else}<div class="gallery-grid">{#each section.items as set (set.id)}<div class="card-stage" use:floatingCard><article class="gallery-card" class:custom-color={!!set.style?.color} style={set.style?.color?`--card-color: ${set.style.color}`:undefined}><CardCarousel {set} number={String(items.indexOf(set)+1).padStart(3,'0')} onopen={open}/>{#if set.style?.wishlist}<span class="corner-ribbon ribbon-wishlist">Wish list</span>{/if}{#if set.style?.new}<span class="corner-ribbon ribbon-new">New</span>{/if}{#if set.style?.noTrade}<span class="corner-ribbon ribbon-no-trade">No trade</span>{/if}{#if set.style?.selective}<span class="corner-ribbon ribbon-selective">Selective</span>{/if}<div class="card-meta"><div class="card-date">{displayDate(set.date)}<span class="group-tag">{set.group}</span></div><button class="card-title" onclick={()=>open(set)}>{set.title}</button><div class="card-source"><span class="source-badge" class:unlisted={!set.source.trim()} style={`--shop-hue: ${sourceHue(set.source)??0}`}>{set.source || 'Source unlisted'}</span><span class="card-kind">IMAGE SET ↗</span></div></div></article></div>{/each}</div>{/if}{/each}</div>
+   {:else}<div id="collection-results">{#each sections as section (section.label)}{#if section.label}<h3 class="section-label">{section.label}<span>{section.items.length} SETS LOADED</span></h3>{/if}{#if view==='table'}<GalleryTable items={section.items} onopen={open}/>{:else}<div class="gallery-grid">{#each section.items as set (set.id)}<div class="card-stage" use:floatingCard><article class="gallery-card" data-set-id={set.id} class:custom-color={!!set.style?.color} style={set.style?.color?`--card-color: ${set.style.color}`:undefined}><CardCarousel {set} number={String(items.indexOf(set)+1).padStart(3,'0')} onopen={open}/>{#if set.style?.wishlist}<span class="corner-ribbon ribbon-wishlist">Wish list</span>{/if}{#if set.style?.new}<span class="corner-ribbon ribbon-new">New</span>{/if}{#if set.style?.noTrade}<span class="corner-ribbon ribbon-no-trade">No trade</span>{/if}{#if set.style?.selective}<span class="corner-ribbon ribbon-selective">Selective</span>{/if}<div class="card-meta"><div class="card-date">{displayDate(set.date)}<span class="group-tag">{set.group}</span></div><button class="card-title" onclick={()=>open(set)}>{set.title}</button><div class="card-source"><span class="source-badge" class:unlisted={!set.source.trim()} style={`--shop-hue: ${sourceHue(set.source)??0}`}>{set.source || 'Source unlisted'}</span><span class="card-kind">IMAGE SET ↗</span></div></div></article></div>{/each}</div>{/if}{/each}</div>
    <div class="load-status" use:infiniteScroll={items.length}>
     <span>Showing 1–{items.length} of {total} sets</span>
     {#if moreError}<div class="load-error" role="alert"><span>{moreError}</span><button onclick={()=>{moreError='';loadMore();}}>Retry loading more</button></div>
