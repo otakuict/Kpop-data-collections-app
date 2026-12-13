@@ -44,9 +44,12 @@ func TestNormalizeImageAppliesEXIFOrientation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		config, err := jpeg.DecodeConfig(bytes.NewReader(raster.Bytes))
+		config, format, err := image.DecodeConfig(bytes.NewReader(raster.Bytes))
 		if err != nil {
 			t.Fatal(err)
+		}
+		if format != "webp" || raster.MIME != "image/webp" {
+			t.Fatalf("orientation %d stored as %s/%s", orientation, format, raster.MIME)
 		}
 		w, h := 3, 2
 		if orientation != 1 {
@@ -111,5 +114,40 @@ func TestRotateStoredImageUpdatesDimensionsAndURL(t *testing.T) {
 	}
 	if config.Width != 2 || config.Height != 3 {
 		t.Fatalf("rotated image is %dx%d", config.Width, config.Height)
+	}
+}
+
+func TestRotateStoredWebPStaysWebP(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "webp-rotation.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+	set, err := s.Save(ctx, 0, SetDraft{Title: "New portrait", Group: "aespa"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raster, err := NormalizeImage(jpegWithOrientation(t, 1), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddImage(ctx, set.ID, raster); err != nil {
+		t.Fatal(err)
+	}
+	set, err = s.Get(ctx, set.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RotateImage(ctx, set.ID, set.Images[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	data, mime, err := s.ImageBytes(ctx, set.Images[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || mime != "image/webp" || format != "webp" || config.Width != 2 || config.Height != 3 {
+		t.Fatalf("rotated image: mime=%s format=%s config=%+v err=%v", mime, format, config, err)
 	}
 }

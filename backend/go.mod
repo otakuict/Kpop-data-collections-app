@@ -3,6 +3,7 @@ module otakuict/gallery
 go 1.25.0
 
 require (
+	github.com/gen2brain/vpx v0.4.1
 	github.com/gin-gonic/gin v1.11.0
 	github.com/mattn/go-sqlite3 v1.14.32
 	golang.org/x/image v0.31.0

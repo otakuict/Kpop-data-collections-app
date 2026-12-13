@@ -54,15 +54,27 @@ func qualityTestJPEG(t *testing.T, c color.RGBA) []byte {
 	return out.Bytes()
 }
 
-func TestNormalizeImagePreservesSuitablePublicJPEG(t *testing.T) {
+func TestNormalizeImageEncodesNewPublicJPEGAsWebP(t *testing.T) {
 	source := "https://lh3.googleusercontent.com/photo"
 	original := qualityTestJPEG(t, color.RGBA{R: 20, G: 30, B: 40, A: 255})
 	raster, err := NormalizeImage(original, source)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(raster.Bytes, original) || raster.MIME != "image/jpeg" || raster.SourceURL != source {
-		t.Fatal("small public JPEG was recompressed or its metadata changed")
+	_, format, err := image.DecodeConfig(bytes.NewReader(raster.Bytes))
+	if err != nil || format != "webp" || raster.MIME != "image/webp" || raster.SourceURL != source {
+		t.Fatalf("new public JPEG was not stored as WebP: format=%s mime=%s err=%v", format, raster.MIME, err)
+	}
+}
+
+func TestNormalizeImageKeepsSizedWebPBytes(t *testing.T) {
+	first, err := NormalizeImage(qualityTestJPEG(t, color.RGBA{R: 20, G: 30, B: 40, A: 255}), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := NormalizeImage(first.Bytes, "")
+	if err != nil || second.MIME != "image/webp" || !bytes.Equal(second.Bytes, first.Bytes) {
+		t.Fatalf("sized WebP was re-encoded: mime=%s err=%v", second.MIME, err)
 	}
 }
 
@@ -120,7 +132,8 @@ func TestRefreshImageFetchesFullGoogleVariantAndKeepsID(t *testing.T) {
 		t.Fatalf("fetched %q, want sized source", requested)
 	}
 	data, mime, err := s.ImageBytes(ctx, id)
-	if err != nil || !bytes.Equal(data, newImage) || mime != "image/jpeg" {
+	_, format, decodeErr := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || decodeErr != nil || format != "webp" || mime != "image/webp" {
 		t.Fatalf("refreshed bytes or MIME incorrect: %s, %v", mime, err)
 	}
 	set, err = s.Get(ctx, set.ID)
@@ -173,7 +186,8 @@ func TestReloadSetImagesRefreshesFullAlbum(t *testing.T) {
 		t.Fatalf("full album was not reloaded: requests=%d, set=%#v, err=%v", requests, set, err)
 	}
 	data, _, err := s.ImageBytes(ctx, id)
-	if err != nil || !bytes.Equal(data, replacement) {
+	_, format, decodeErr := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || decodeErr != nil || format != "webp" {
 		t.Fatalf("replacement image not stored: %v", err)
 	}
 	manual, err := s.Save(ctx, 0, SetDraft{Title: "Manual album", Group: "aespa"})

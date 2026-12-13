@@ -8,7 +8,7 @@ export async function prepareUploadImages(files, {
  compress = fromBlob,
  decode = file => createImageBitmap(file),
  createCanvas = () => document.createElement('canvas'),
- makeFile = (blob, name) => new File([blob], name, {type: 'image/jpeg'}),
+ makeFile = (blob, name) => new File([blob], name, {type: 'image/webp'}),
 } = {}) {
  const prepared = [];
  for (const file of files) {
@@ -20,11 +20,12 @@ export async function prepareUploadImages(files, {
    if (file.size > compressionThreshold) {
     const blob = await compress(file, {
      maxWidthOrHeight: maxSide,
-     format: 'jpeg',
-     quality: 90,
+     format: 'webp',
+     quality: 85,
      backgroundColor: '#fff',
     });
-    prepared.push(makeFile(blob, `${name}.jpg`));
+    if (blob.type !== 'image/webp') throw new Error('WebP encoding is unavailable in this browser.');
+    prepared.push(makeFile(blob, `${name}.webp`));
     continue;
    }
    bitmap = await decode(file);
@@ -39,9 +40,10 @@ export async function prepareUploadImages(files, {
    context.fillRect(0, 0, canvas.width, canvas.height);
    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
    const blob = await new Promise((resolve, reject) => {
-    canvas.toBlob(result => result ? resolve(result) : reject(new Error('Could not resize image.')), 'image/jpeg', 0.9);
+    canvas.toBlob(result => result ? resolve(result) : reject(new Error('Could not resize image.')), 'image/webp', 0.85);
    });
-   prepared.push(makeFile(blob, `${name}.jpg`));
+   if (blob.type !== 'image/webp') throw new Error('WebP encoding is unavailable in this browser.');
+   prepared.push(makeFile(blob, `${name}.webp`));
   } catch (error) {
    throw new Error(`Could not prepare ${file.name || 'image'}: ${error.message}`);
   } finally {

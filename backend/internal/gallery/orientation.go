@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/binary"
 	"encoding/hex"
+	"fmt"
 	"image"
 	"image/jpeg"
 )
@@ -113,20 +114,33 @@ func orientImage(src image.Image, orientation int) image.Image {
 
 func (s *Store) RotateImage(ctx context.Context, setID SetID, imageID ImageID) error {
 	var data []byte
-	err := s.db.QueryRowContext(ctx, "SELECT bytes FROM images WHERE id=? AND set_id=?", imageID, setID).Scan(&data)
+	var mime string
+	err := s.db.QueryRowContext(ctx, "SELECT bytes,mime FROM images WHERE id=? AND set_id=?", imageID, setID).Scan(&data, &mime)
 	if err != nil {
 		return err
 	}
-	src, err := jpeg.Decode(bytes.NewReader(data))
+	src, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		return err
 	}
-	var out bytes.Buffer
-	if err := jpeg.Encode(&out, orientImage(src, 6), &jpeg.Options{Quality: 82}); err != nil {
-		return err
+	var rotated []byte
+	switch mime {
+	case "image/jpeg":
+		var out bytes.Buffer
+		if err := jpeg.Encode(&out, orientImage(src, 6), &jpeg.Options{Quality: 82}); err != nil {
+			return err
+		}
+		rotated = out.Bytes()
+	case "image/webp":
+		rotated, err = encodeWebP(orientImage(src, 6))
+		if err != nil {
+			return err
+		}
+	default:
+		return fmt.Errorf("unsupported stored image format: %s", mime)
 	}
-	sum := sha256.Sum256(out.Bytes())
-	result, err := s.db.ExecContext(ctx, "UPDATE images SET bytes=?,hash=? WHERE id=? AND set_id=?", out.Bytes(), hex.EncodeToString(sum[:]), imageID, setID)
+	sum := sha256.Sum256(rotated)
+	result, err := s.db.ExecContext(ctx, "UPDATE images SET bytes=?,hash=? WHERE id=? AND set_id=?", rotated, hex.EncodeToString(sum[:]), imageID, setID)
 	if err != nil {
 		return err
 	}

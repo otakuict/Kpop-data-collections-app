@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"image"
 	_ "image/gif"
-	"image/jpeg"
 	_ "image/png"
 	"io"
 	"net"
@@ -24,13 +23,14 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gen2brain/vpx/webp"
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
 	"golang.org/x/net/html"
 )
 
 const MaxImageBytes = 12 << 20
-const maxOriginalJPEGBytes = 1 << 20
+const maxPassthroughWebPBytes = 2 << 20
 const maxImagePixels = 40_000_000
 
 var ErrNoImageSource = errors.New("no public image source to reload; upload replacement images")
@@ -341,11 +341,8 @@ func normalizeImage(b []byte, source string, pixelLimit int64) (Raster, error) {
 	if err != nil {
 		return Raster{}, err
 	}
-	// A small public JPEG that already fits the gallery loses detail with every
-	// additional JPEG encode. Keep its original bytes when no rotation is needed.
-	if format == "jpeg" && source != "" && len(b) <= maxOriginalJPEGBytes &&
-		config.Width <= 1200 && config.Height <= 1200 && jpegOrientation(b) == 1 {
-		return Raster{Bytes: b, MIME: "image/jpeg", SourceURL: source}, nil
+	if format == "webp" && len(b) <= maxPassthroughWebPBytes && config.Width <= 1200 && config.Height <= 1200 {
+		return Raster{Bytes: b, MIME: "image/webp", SourceURL: source}, nil
 	}
 	w, h := config.Width, config.Height
 	if w > 1200 || h > 1200 {
@@ -369,11 +366,19 @@ func normalizeImage(b []byte, source string, pixelLimit int64) (Raster, error) {
 	if format == "jpeg" {
 		img = orientImage(img, jpegOrientation(b))
 	}
-	var out bytes.Buffer
-	if err = jpeg.Encode(&out, img, &jpeg.Options{Quality: 90}); err != nil {
+	out, err := encodeWebP(img)
+	if err != nil {
 		return Raster{}, err
 	}
-	return Raster{Bytes: out.Bytes(), MIME: "image/jpeg", SourceURL: source}, nil
+	return Raster{Bytes: out, MIME: "image/webp", SourceURL: source}, nil
+}
+
+func encodeWebP(img image.Image) ([]byte, error) {
+	var out bytes.Buffer
+	if err := webp.Encode(&out, img, webp.EncodeOptions{Quality: 85}); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
 }
 
 // RefreshImage replaces one stored preview from its public source while keeping

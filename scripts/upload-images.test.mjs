@@ -19,7 +19,7 @@ test('prepares five large images sequentially at gallery size', async () => {
    getContext() {
     return {fillRect() {}, drawImage(_bitmap, _x, _y, width, height) { sizes.push([width, height]); }};
    },
-   toBlob(callback) { callback(new Blob(['jpeg'], {type: 'image/jpeg'})); },
+   toBlob(callback) { callback(new Blob(['webp'], {type: 'image/webp'})); },
   }),
   makeFile: (blob, name) => ({blob, name}),
  });
@@ -27,8 +27,8 @@ test('prepares five large images sequentially at gallery size', async () => {
  assert.equal(peak, 1);
  assert.equal(active, 0);
  assert.deepEqual(sizes, Array(5).fill([1200, 800]));
- assert.equal(output[0].name, 'photo-0.jpg');
- assert.equal(output[0].blob.type, 'image/jpeg');
+ assert.equal(output[0].name, 'photo-0.webp');
+ assert.equal(output[0].blob.type, 'image/webp');
 });
 
 test('uses image-resize-compress only above 10 MB', async () => {
@@ -39,7 +39,7 @@ test('uses image-resize-compress only above 10 MB', async () => {
  ], {
   compress: async (file, options) => {
    calls.push(['compress', file.name, options]);
-   return new Blob(['compressed'], {type: 'image/jpeg'});
+   return new Blob(['compressed'], {type: 'image/webp'});
   },
   decode: async file => {
    calls.push(['decode', file.name]);
@@ -49,7 +49,7 @@ test('uses image-resize-compress only above 10 MB', async () => {
    width: 0,
    height: 0,
    getContext: () => ({fillRect() {}, drawImage() {}}),
-   toBlob: callback => callback(new Blob(['resized'], {type: 'image/jpeg'})),
+   toBlob: callback => callback(new Blob(['resized'], {type: 'image/webp'})),
   }),
   makeFile: (blob, name) => ({blob, name}),
  });
@@ -59,9 +59,16 @@ test('uses image-resize-compress only above 10 MB', async () => {
  ]);
  assert.deepEqual(calls[1][2], {
   maxWidthOrHeight: 1200,
-  format: 'jpeg',
-  quality: 90,
+  format: 'webp',
+  quality: 85,
   backgroundColor: '#fff',
  });
- assert.deepEqual(output.map(file => file.name), ['at-limit.jpg', 'over-limit.jpg']);
+ assert.deepEqual(output.map(file => file.name), ['at-limit.webp', 'over-limit.webp']);
+});
+
+test('rejects a browser that falls back from WebP encoding', async () => {
+ await assert.rejects(prepareUploadImages([{name: 'photo.jpg', type: 'image/jpeg', size: 100}], {
+  decode: async () => ({width: 100, height: 100, close() {}}),
+  createCanvas: () => ({width: 0, height: 0, getContext: () => ({fillRect() {}, drawImage() {}}), toBlob: callback => callback(new Blob(['fallback'], {type: 'image/png'}))}),
+ }), /WebP encoding is unavailable/);
 });
