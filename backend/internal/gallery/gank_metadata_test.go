@@ -3,8 +3,10 @@ package gallery
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -42,6 +44,51 @@ func TestGankMetadataSupportsLimitedPostAndService(t *testing.T) {
 				t.Fatalf("unexpected metadata: %#v", got)
 			}
 		})
+	}
+}
+
+func TestParseGankServiceMetadataFromOldListing(t *testing.T) {
+	data := []byte(`{"data":{"name":"261213 LE SSERAFIM CHAEWON 📸1,346 PICS 💎LIMITED💎 4 LEFT"}}`)
+	got, err := parseGankServiceMetadata(data, "121848-nanadata477-261213-le-sserafim-chaewon-1-346-pics-limited-5-left", Facets{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.SetDate != "2026-12-13" || got.Group != "LE SSERAFIM" || got.Source != "nanadata477" {
+		t.Fatalf("unexpected metadata: %#v", got)
+	}
+}
+
+func TestGankMetadataFallsBackToOldServiceAPI(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "gallery.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	original := fetchClient
+	defer func() { fetchClient = original }()
+	var paths []string
+	fetchClient = &http.Client{Transport: responseTransport(func(r *http.Request) (*http.Response, error) {
+		paths = append(paths, r.URL.Path)
+		status, body := http.StatusNotFound, `{}`
+		if strings.HasSuffix(r.URL.Path, "/old") {
+			status, body = http.StatusOK, `{"data":{"name":"261213 LE SSERAFIM CHAEWON"}}`
+		}
+		return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+	})}
+	request := httptest.NewRequest(http.MethodPost, "/api/admin/gank-metadata", strings.NewReader(`{"url":"https://ganknow.com/services/121848-nanadata477-261213-le-sserafim-chaewon-1-346-pics-limited-5-left"}`))
+	request.Header.Set("Authorization", "Bearer test-administrator-token-24chars")
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	Router(store, "test-administrator-token-24chars").ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", response.Code, response.Body.String())
+	}
+	var got gankMetadata
+	if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.SetDate != "2026-12-13" || got.Source != "nanadata477" || got.Group != "LE SSERAFIM" || len(paths) != 2 || !strings.HasSuffix(paths[1], "/old") {
+		t.Fatalf("metadata=%#v paths=%#v", got, paths)
 	}
 }
 

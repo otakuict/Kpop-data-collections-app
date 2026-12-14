@@ -45,6 +45,12 @@ func registerGankMetadata(admin *gin.RouterGroup, store *Store) {
 			fetchURL = "https://api.ganknow.com/v1/catalogs/services/slug/" + url.PathEscape(slug)
 		}
 		body, mime, err := fetchDocument(c.Request.Context(), store, fetchURL)
+		if service && err != nil {
+			var status *sourceStatusError
+			if errors.As(err, &status) && status.Code == http.StatusNotFound {
+				body, mime, err = fetchDocument(c.Request.Context(), store, fetchURL+"/old")
+			}
+		}
 		if err != nil || (service && !strings.Contains(mime, "json")) || (!service && !strings.Contains(mime, "html")) {
 			c.JSON(502, gin.H{"error": "Could not read the Gank page"})
 			return
