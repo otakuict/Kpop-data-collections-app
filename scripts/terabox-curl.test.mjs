@@ -19,6 +19,21 @@ test('accepts a Cookie header and optional bdstoken from the same request',()=>{
  });
 });
 
+test('extracts the full session from a getinfo cURL request',()=>{
+ const command=String.raw`curl --url 'https\://dm.terabox.com/api/user/getinfo?app_id=250528&jsToken=new%2Bjs&bdstoken=new%2Fbds' \
+  -H 'Cookie: ndus=new-cookie; PANWEB=1'`;
+ assert.deepEqual(parseTeraBoxCurl(command),{
+  cookie:'ndus=new-cookie; PANWEB=1',jsToken:'new+js',host:'dm.terabox.com',bdstoken:'new/bds',
+ });
+});
+
+test('accepts getinfo without bdstoken while leaving the optional field empty',()=>{
+ const command="curl 'https://www.terabox.com/api/user/getinfo?jsToken=abc' -b 'ndus=cookie'";
+ assert.deepEqual(parseTeraBoxCurl(command),{
+  cookie:'ndus=cookie',jsToken:'abc',host:'www.terabox.com',bdstoken:'',
+ });
+});
+
 test('accepts HTML space indentation copied with the example without changing Cookie text',()=>{
  const command="curl --url 'https://dm.terabox.com/api/list?jsToken=abc' \\\n&#x20; -b 'ndus=value&#x20;kept'";
  assert.equal(parseTeraBoxCurl(command).cookie,'ndus=value&#x20;kept');
@@ -28,6 +43,8 @@ test('rejects missing values and unrelated hosts without exposing pasted secrets
  for(const command of [
   `curl --url 'https://evil.example/api/list?jsToken=secret' -b 'ndus=secret'`,
   `curl --url 'https://dm.terabox.app.evil.example/api/list?jsToken=secret' -b 'ndus=secret'`,
+  `curl --url 'https://evil.example/api/user/getinfo?jsToken=secret&bdstoken=secret' -b 'ndus=secret'`,
+  `curl --url 'https://dm.terabox.com/api/user/getinfo/other?jsToken=secret' -b 'ndus=secret'`,
   `curl --url 'https://dm.terabox.com/api/list?jsToken=secret'`,
   `curl --url 'https://dm.terabox.com/api/list' -b 'ndus=secret'`,
   `curl --url 'https://dm.terabox.com/api/list?jsToken=secret' -b 'unterminated`,

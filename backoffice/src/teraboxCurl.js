@@ -31,7 +31,7 @@ function shellWords(input){
 
 export function parseTeraBoxCurl(input){
  const words=shellWords(input.trim());
- if(!['curl','curl.exe'].includes(words[0]))throw new Error('Paste a Bash cURL command copied from the TeraBox /api/list request.');
+ if(!['curl','curl.exe'].includes(words[0]))throw new Error('Paste a Bash cURL command copied from a TeraBox /api/list or /api/user/getinfo request.');
  let requestURL='',cookie='',headerCookie='';
  for(let i=1;i<words.length;i++){
   const word=words[i];
@@ -45,9 +45,9 @@ export function parseTeraBoxCurl(input){
   }else if(/^https?:\\?\/\//i.test(word)&&!requestURL)requestURL=word;
  }
  let url;
- try{url=new URL(requestURL.replace(/\\:/g,':'));}catch{throw new Error('The cURL command needs a valid TeraBox /api/list URL.');}
- if(url.protocol!=='https:'||!['www.terabox.com','dm.terabox.com','dm.terabox.app'].includes(url.hostname)||url.pathname!=='/api/list'){
-  throw new Error('Use a cURL command for /api/list on www.terabox.com, dm.terabox.com or dm.terabox.app.');
+ try{url=new URL(requestURL.replace(/\\:/g,':'));}catch{throw new Error('The cURL command needs a valid TeraBox /api/list or /api/user/getinfo URL.');}
+ if(url.protocol!=='https:'||!['www.terabox.com','dm.terabox.com','dm.terabox.app'].includes(url.hostname)||!['/api/list','/api/user/getinfo'].includes(url.pathname)){
+  throw new Error('Use a cURL command for /api/list or /api/user/getinfo on www.terabox.com, dm.terabox.com or dm.terabox.app.');
  }
  const jsToken=url.searchParams.get('jsToken');
  if(!cookie&&!headerCookie)throw new Error('The cURL command has no Cookie value (-b or Cookie header).');
