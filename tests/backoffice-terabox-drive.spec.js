@@ -58,4 +58,11 @@ test('TeraBox workspace lists both accounts, renames and copies selected folders
  await page.getByRole('region',{name:'Folders in account 3'}).first().getByText('Album C').waitFor();
  await page.getByRole('button',{name:'Re-count'}).first().click();
  expect(calls.filter(call=>call.path==='/api/admin/terabox/drive/recount').at(-1).body).toEqual({accountId:3});
+ jobsState=Array.from({length:20},(_,index)=>({id:`history-${index}`,sourceName:`History ${index}`,sourceAccount:1,targetAccount:2,status:'completed',total:10,completed:10}));
+ await page.getByRole('button',{name:'Refresh jobs'}).click();
+ const history=page.getByRole('region',{name:'Copy job history'});
+ await expect(history.locator('.copy-job')).toHaveCount(20);
+ const dimensions=await history.evaluate(node=>({visible:node.clientHeight,total:node.scrollHeight}));
+ expect(dimensions.visible).toBeLessThanOrEqual(15*52);
+ expect(dimensions.total).toBeGreaterThan(dimensions.visible);
 });

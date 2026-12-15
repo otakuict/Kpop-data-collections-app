@@ -237,7 +237,8 @@ test('pasting a TeraBox cURL fills session fields and clears the pasted command'
  await dialog.getByRole('button',{name:'Close TeraBox'}).click();
  await page.getByRole('button',{name:'TeraBox auth'}).click();
  const auth=page.getByRole('dialog',{name:'TeraBox auth'});
- await auth.getByRole('button',{name:'Paste cURL to fill Cookie & jsToken'}).click();
+ await expect(auth.locator('.account-status-list + button.gank-generate')).toHaveText('Paste cURL to fill session');
+ await auth.getByRole('button',{name:'Paste cURL to fill session'}).click();
  const importer=page.getByRole('dialog',{name:'Import TeraBox cURL'});
  await importer.getByLabel('cURL command').fill(String.raw`curl --url 'https\://dm.terabox.app/api/list?jsToken=test%2Bjs&bdstoken=bds%2F1' \
  -b 'ndus=test-cookie; BAIDUID=other'`);
@@ -247,7 +248,7 @@ test('pasting a TeraBox cURL fills session fields and clears the pasted command'
  await expect(auth.getByLabel('Session Cookie')).toHaveValue('ndus=test-cookie; BAIDUID=other');
  await expect(auth.getByLabel('jsToken',{exact:true})).toHaveValue('test+js');
  await expect(auth.getByLabel('bdstoken')).toHaveValue('bds/1');
- await auth.getByRole('button',{name:'Paste cURL to fill Cookie & jsToken'}).click();
+ await auth.getByRole('button',{name:'Paste cURL to fill session'}).click();
  await expect(page.getByRole('dialog',{name:'Import TeraBox cURL'}).getByLabel('cURL command')).toHaveValue('');
  await page.getByRole('dialog',{name:'Import TeraBox cURL'}).getByRole('button',{name:'Close cURL import'}).click();
  await auth.getByRole('button',{name:'Close TeraBox auth'}).click();
