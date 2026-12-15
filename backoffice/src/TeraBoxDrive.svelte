@@ -7,6 +7,7 @@
  let jobs=$state([]);
  let working=$state(false),message=$state(''),error=$state(''),editing=$state(null),newName=$state('');
  let deleteMode=$state(false),confirmDelete=$state(false);
+ const deletedFileIds=new Map();
  const accountChoiceKey='terabox.drive.accountChoices.v1';
  const selectedAccount=(id)=>accounts.find(account=>account.id===id);
  const folders=(panel)=>panel.entries.filter(entry=>entry.isDir);
@@ -14,7 +15,7 @@
  async function checkWriteStatus(){await Promise.all(accounts.map(async account=>{try{const result=await api(`/admin/terabox/accounts/${account.id}/status`);writeStatus={...writeStatus,[account.id]:result.ok?result.writeReady:null};renameStatus={...renameStatus,[account.id]:result.ok?result.renameReady:null};}catch{writeStatus={...writeStatus,[account.id]:null};renameStatus={...renameStatus,[account.id]:null};}}));}
  async function refresh(index){
   const panel=panels[index];panel.countVersion++;const version=panel.countVersion,accountId=panel.accountId;panel.loading=true;panel.connection='checking';panel.error='';panel.selected=[];
-  try{const result=await api('/admin/terabox/names',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({accountId,days:0})});if(panel.countVersion!==version)return;panel.entries=result.entries;panel.root=result.root;panel.complete=result.complete;panel.error=result.warnings.join(' ');panel.connection='ok';void loadRecountStatus(index,accountId);}
+  try{const result=await api('/admin/terabox/names',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({accountId,days:0})});if(panel.countVersion!==version)return;const deleted=deletedFileIds.get(accountId);panel.entries=result.entries.filter(entry=>!deleted?.has(entry.fileId));if(deleted){for(const id of deleted)if(!result.entries.some(entry=>entry.fileId===id))deleted.delete(id);if(!deleted.size)deletedFileIds.delete(accountId);}panel.root=result.root;panel.complete=result.complete;panel.error=result.warnings.join(' ');panel.connection='ok';void loadRecountStatus(index,accountId);}
   catch(e){if(panel.countVersion===version){panel.error=e.message;panel.entries=[];panel.complete=false;panel.connection='error';}}
   finally{if(panel.countVersion===version)panel.loading=false;}
  }
@@ -36,7 +37,7 @@
   if(working||!confirmDelete)return;
   const selected=selectedForDelete();if(!selected.length)return;
   working=true;error='';message='';confirmDelete=false;
-  try{await api('/admin/terabox/drive/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({accountId:panels[0].accountId,fileIds:selected.map(entry=>entry.fileId)})});message=`Deleted ${selected.length} folder${selected.length===1?'':'s'} from account ${panels[0].accountId}.`;await refresh(0);}
+  try{await api('/admin/terabox/drive/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({accountId:panels[0].accountId,fileIds:selected.map(entry=>entry.fileId)})});const deleted=deletedFileIds.get(panels[0].accountId)||new Set();for(const entry of selected)deleted.add(entry.fileId);deletedFileIds.set(panels[0].accountId,deleted);message=`Deleted ${selected.length} folder${selected.length===1?'':'s'} from account ${panels[0].accountId}.`;await refresh(0);}
   catch(e){error=e.message;}finally{working=false;}
  }
  function beginRename(panel,entry){if(renameStatus[panel.accountId]===false){error=`${selectedAccount(panel.accountId)?.label||'This account'} can list folders but cannot rename yet. Open TeraBox auth and reconnect it with jsToken.`;return;}editing={accountId:panel.accountId,fileId:entry.fileId};newName=entry.name;error='';}
