@@ -21,8 +21,8 @@
      {#if set.images.length}<img src={set.images[0].url} alt="" loading="lazy"/>{:else}<span class="sheet-placeholder"><ImageIcon size={19}/></span>{/if}
      <span>{set.title}</span><ArrowUpRight size={14}/>
     </button></td>
-    <td>{set.group || '—'}</td>
-    <td><span class="source-badge" class:unlisted={!set.source.trim()} style={`--shop-hue: ${sourceHue(set.source)??0}`}>{set.source || 'Source unlisted'}</span></td>
+    <td><span class="group-tag">{set.group || '—'}</span></td>
+    <td><span class="source-badge" class:unlisted={!set.source.trim()} class:yoichi={set.source.trim().toLowerCase()==='yoichi69'} style={`--shop-hue: ${sourceHue(set.source)??0}`}>{set.source || 'Source unlisted'}</span></td>
     <td class="sheet-count">{set.images.length}</td>
     <td>{#if set.example.startsWith('https://')}<a class="sheet-example" href={set.example} target="_blank" rel="noreferrer" aria-label={`Example for ${set.title}`}>Open post <ArrowUpRight size={13}/></a>{:else}<span class="muted">{set.example || '—'}</span>{/if}</td>
     <td class="sheet-notes">{set.notes || '—'}</td>

@@ -63,6 +63,12 @@ dialog::backdrop{background:#00000066;backdrop-filter:blur(3px)}
 .view-controls select{color-scheme:dark}
 .view-controls select option{background:#14263b;color:#edf4fb}
 .collection-content>.collection-heading{margin-bottom:0;padding-bottom:14px;gap:12px}.collection-heading .quick-groups{flex:1;min-width:0}.collection-toolbar .view-controls{flex:1;justify-content:space-between;gap:12px 18px}
+/* Keep each badge's existing color while adding the neon edge. */
+.group-tag{box-shadow:0 0 11px #53ceff70,inset 0 0 8px #53ceff30}
+.source-badge{box-shadow:0 0 11px hsl(var(--shop-hue) 85% 60% / .45),inset 0 0 8px hsl(var(--shop-hue) 85% 60% / .2)}
+.source-badge.yoichi{background:#D4BF2626;border-color:#D4BF26;color:#D4BF26;box-shadow:0 0 11px #D4BF2680,inset 0 0 8px #D4BF2638}
+.card-link{display:inline-flex;align-items:center;gap:4px;flex-shrink:0;margin-left:auto;padding:5px 8px;border:1px solid #45c5f1;border-radius:5px;background:#0d2b3e;color:#a7e8ff;font-size:10px;font-weight:650;box-shadow:0 0 11px #45c5f180,inset 0 0 8px #45c5f133}
+.card-link:hover{color:#fff;background:#174762}
 @media(max-width:560px){.collection-heading .quick-groups{flex:1 0 100%;flex-wrap:nowrap;overflow-x:auto;max-width:100%;padding:4px;scrollbar-width:thin}.collection-heading .quick-groups button{flex-shrink:0}}
 @keyframes demo-filter-cursor{0%,15%,100%{transform:translate(15px,20px)}35%,80%{transform:translate(-8px,-30px)}}
 @keyframes demo-results{0%,25%,100%{opacity:.55}45%,85%{opacity:1}}
