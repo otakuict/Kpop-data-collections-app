@@ -40,6 +40,10 @@ test('TeraBox workspace lists both accounts, renames and copies selected folders
  await expect(page.getByRole('dialog')).toContainText('Album A — Found in right table');
  await page.getByRole('dialog').getByRole('button',{name:'Cancel'}).click();
  await page.getByRole('button',{name:'Delete mode'}).click();
+ await page.getByRole('checkbox',{name:'Select Album A in account 2'}).check();
+ await expect(page.getByRole('region',{name:'Folders in account 1'}).getByRole('row',{name:/Album A/})).toHaveClass(/match-highlight/);
+ await expect(page.getByRole('region',{name:'Folders in account 2'}).getByRole('row',{name:/Album A/})).toHaveClass(/match-highlight/);
+ await page.getByRole('checkbox',{name:'Select Album A in account 2'}).uncheck();
  expect(await page.getByRole('region',{name:'Folders in account 1'}).evaluate(node=>getComputedStyle(node).overflowY)).toBe('auto');
  expect(await page.getByRole('region',{name:'Folders in account 2'}).evaluate(node=>getComputedStyle(node).overflowY)).toBe('auto');
  await page.getByRole('button',{name:'Rename Album A in account 1'}).click();
@@ -48,6 +52,7 @@ test('TeraBox workspace lists both accounts, renames and copies selected folders
  await page.getByRole('button',{name:'Save name'}).click();
  expect(calls.find(call=>call.path.endsWith('rename')).body).toEqual({accountId:1,fileId:11,name:'Renamed A'});
  await page.getByRole('checkbox',{name:'Select Album A in account 1'}).check();
+ await expect(page.getByRole('region',{name:'Folders in account 2'}).getByRole('row',{name:/Album A/})).toHaveClass(/match-highlight/);
  await page.getByRole('button',{name:'Copy gradually to account 2'}).click();
  expect(calls.find(call=>call.path.endsWith('copy-jobs')).body).toEqual({accountId:1,targetAccountId:2,fileId:11});
  await expect(page.getByRole('status')).toContainText('Source folders remain in place');
