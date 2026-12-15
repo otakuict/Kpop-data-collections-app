@@ -43,6 +43,7 @@ test('TeraBox workspace lists both accounts, renames and copies selected folders
  expect(await page.getByRole('region',{name:'Folders in account 1'}).evaluate(node=>getComputedStyle(node).overflowY)).toBe('auto');
  expect(await page.getByRole('region',{name:'Folders in account 2'}).evaluate(node=>getComputedStyle(node).overflowY)).toBe('auto');
  await page.getByRole('button',{name:'Rename Album A in account 1'}).click();
+ await expect(page.getByRole('region',{name:'Folders in account 1'}).getByLabel('New folder name')).toBeVisible();
  await page.getByLabel('New folder name').fill('Renamed A');
  await page.getByRole('button',{name:'Save name'}).click();
  expect(calls.find(call=>call.path.endsWith('rename')).body).toEqual({accountId:1,fileId:11,name:'Renamed A'});
@@ -83,4 +84,8 @@ test('TeraBox workspace lists both accounts, renames and copies selected folders
  await page.getByRole('dialog').getByRole('button',{name:'Confirm delete'}).click();
  await expect(page.getByRole('region',{name:'Folders in account 1'})).toContainText('No folders in this root');
  expect(calls.find(call=>call.path.endsWith('/delete')).body).toEqual({accountId:1,fileIds:[11]});
+ await page.getByLabel('Show account on right').selectOption('3');
+ await page.reload();
+ await expect(page.getByLabel('Show account on left')).toHaveValue('1');
+ await expect(page.getByLabel('Show account on right')).toHaveValue('3');
 });
