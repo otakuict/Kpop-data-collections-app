@@ -2,7 +2,7 @@ const {test,expect}=require('@playwright/test');
 const office=process.env.E2E_BACKOFFICE_URL||'http://localhost:5184';
 
 test('TeraBox workspace lists both accounts, renames and copies selected folders',async({page})=>{
- const calls=[];let jobPolls=0,jobsState=[];
+ const calls=[];let jobPolls=0,jobsState=[],deleted=false;
  await page.route('**/api/**',route=>{
   const request=route.request(),path=new URL(request.url()).pathname,body=request.postData()?request.postDataJSON():null;
   if(path==='/api/admin/session')return route.fulfill({json:{token:'test-session'}});
@@ -11,7 +11,8 @@ test('TeraBox workspace lists both accounts, renames and copies selected folders
   if(path==='/api/sets')return route.fulfill({json:{items:[],total:0}});
   if(path==='/api/facets')return route.fulfill({json:{total:0,ready:0,complete:0,groups:[],sources:[]}});
   if(path==='/api/admin/terabox/accounts')return route.fulfill({json:{accounts:[{id:1,label:'First',root:'/A',configured:true},{id:2,label:'Second',root:'/B',configured:true},{id:3,label:'Third',root:'/C',configured:true}]}});
-  if(path==='/api/admin/terabox/names'){calls.push({path,body});const id=body.accountId;return route.fulfill({json:{accountId:id,root:['','/A','/B','/C'][id],entries:[{fileId:id*11,name:`Album ${' ABC'[id]}`,path:`/${' ABC'[id]}/Album ${' ABC'[id]}`,isDir:true,modifiedAt:'2026-12-07T00:00:00Z',...(id<3?{fileCount:id===1?1556:20}:{})}],complete:true,scanned:1,warnings:[]}});}
+  if(path==='/api/admin/terabox/names'){calls.push({path,body});const id=body.accountId;const entries=[{fileId:id*11,name:`Album ${' ABC'[id]}`,path:`/${' ABC'[id]}/Album ${' ABC'[id]}`,isDir:true,modifiedAt:'2026-12-07T00:00:00Z',...(id<3?{fileCount:id===1?1556:20}:{})}];if(id===2)entries.push({fileId:23,name:'Album A',path:'/B/Album A',isDir:true,fileCount:1556});return route.fulfill({json:{accountId:id,root:['','/A','/B','/C'][id],entries:id===1&&deleted?[]:entries,complete:true,scanned:entries.length,warnings:[]}});}
+  if(path==='/api/admin/terabox/drive/delete'){calls.push({path,body});deleted=true;return route.fulfill({json:{deleted:body.fileIds.length}});}
   if(path.startsWith('/api/admin/terabox/drive/recount/')&&request.method()==='GET')return route.fulfill({json:{accountId:Number(path.split('/').at(-1)),status:'idle',total:0,completed:0,error:''}});
   if(path==='/api/admin/terabox/drive/recount'){calls.push({path,body});return route.fulfill({json:{accountId:body.accountId,status:'running',total:1,completed:0,error:''}});}
   if(path==='/api/admin/terabox/drive/copy-jobs'&&request.method()==='GET'){jobPolls++;return route.fulfill({json:{jobs:jobsState}});}
@@ -26,10 +27,19 @@ test('TeraBox workspace lists both accounts, renames and copies selected folders
  await expect(page.getByRole('region',{name:'Folders in account 1'})).toContainText('Album A');
  expect(calls.filter(call=>call.path==='/api/admin/terabox/drive/recount')).toHaveLength(0);
  await expect(page.getByRole('region',{name:'Folders in account 2'})).toContainText('Album B');
- await expect(page.getByLabel('Files in Album A: 1556')).toBeVisible();
+ await expect(page.getByRole('region',{name:'Folders in account 1'}).getByLabel('Files in Album A: 1556')).toBeVisible();
  await expect(page.getByLabel('Files in Album B: 20')).toBeVisible();
  await expect(page.getByRole('img',{name:'Account 1 connected'})).toBeVisible();
  await expect(page.getByRole('img',{name:'Account 2 connected'})).toBeVisible();
+ await page.getByRole('button',{name:'Delete mode'}).click();
+ await expect(page.getByRole('checkbox',{name:'Select Album B in account 2'})).toBeDisabled();
+ await page.getByRole('checkbox',{name:'Select Album A in account 1'}).check();
+ await expect(page.getByRole('region',{name:'Folders in account 1'}).getByRole('row',{name:/Album A/})).toHaveClass(/delete-highlight/);
+ await expect(page.getByRole('region',{name:'Folders in account 2'}).getByRole('row',{name:/Album A/})).toHaveClass(/delete-highlight/);
+ await page.getByRole('button',{name:'Delete check'}).click();
+ await expect(page.getByRole('dialog')).toContainText('Album A — Found in right table');
+ await page.getByRole('dialog').getByRole('button',{name:'Cancel'}).click();
+ await page.getByRole('button',{name:'Delete mode'}).click();
  expect(await page.getByRole('region',{name:'Folders in account 1'}).evaluate(node=>getComputedStyle(node).overflowY)).toBe('auto');
  expect(await page.getByRole('region',{name:'Folders in account 2'}).evaluate(node=>getComputedStyle(node).overflowY)).toBe('auto');
  await page.getByRole('button',{name:'Rename Album A in account 1'}).click();
@@ -65,4 +75,12 @@ test('TeraBox workspace lists both accounts, renames and copies selected folders
  const dimensions=await history.evaluate(node=>({visible:node.clientHeight,total:node.scrollHeight}));
  expect(dimensions.visible).toBeLessThanOrEqual(15*52);
  expect(dimensions.total).toBeGreaterThan(dimensions.visible);
+ await page.getByLabel('Show account on left').selectOption('1');
+ await page.getByLabel('Show account on right').selectOption('2');
+ await page.getByRole('button',{name:'Delete mode'}).click();
+ await page.getByRole('checkbox',{name:'Select Album A in account 1'}).check();
+ await page.getByRole('button',{name:'Delete check'}).click();
+ await page.getByRole('dialog').getByRole('button',{name:'Confirm delete'}).click();
+ await expect(page.getByRole('region',{name:'Folders in account 1'})).toContainText('No folders in this root');
+ expect(calls.find(call=>call.path.endsWith('/delete')).body).toEqual({accountId:1,fileIds:[11]});
 });

@@ -113,6 +113,37 @@ func TestTeraDriveRejectsInvalidNamesAndShares(t *testing.T) {
 	}
 }
 
+func TestTeraDriveDeleteUsesAccountSessionAndChecksPartialErrors(t *testing.T) {
+	var calls int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.URL.Path != "/api/filemanager" || r.URL.Query().Get("opera") != "delete" || r.URL.Query().Get("jsToken") != "source-js" || r.Header.Get("Cookie") != "ndus=source" {
+			t.Error("delete used wrong account or options")
+		}
+		_ = r.ParseForm()
+		if r.Form.Get("filelist") != `["/Root/A","/Root/B"]` || r.Form.Get("async") != "0" {
+			t.Error("delete payload incorrect")
+		}
+		if calls == 1 {
+			_, _ = w.Write([]byte(`{"errno":0,"info":[{"errno":0},{"errno":2}]}`))
+		} else {
+			_, _ = w.Write([]byte(`{"errno":0,"info":[{"errno":0},{"errno":0}]}`))
+		}
+	}))
+	defer server.Close()
+	client := teraClient{baseURL: server.URL, client: server.Client()}
+	paths := []string{"/Root/A", "/Root/B"}
+	if err := client.deleteFolders(context.Background(), teraSession{Cookie: "ndus=source", JSToken: "source-js"}, paths); err == nil {
+		t.Fatal("partial deletion was reported as success")
+	}
+	if err := client.deleteFolders(context.Background(), teraSession{Cookie: "ndus=source", JSToken: "source-js"}, paths); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 {
+		t.Fatal("expected two delete requests")
+	}
+}
+
 func TestTeraDriveReportsTransferFileLimit(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/share/transfer" {

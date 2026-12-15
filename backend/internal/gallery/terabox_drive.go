@@ -126,6 +126,37 @@ func (t teraClient) renameFolder(ctx context.Context, session teraSession, oldPa
 	return err
 }
 
+func (t teraClient) deleteFolders(ctx context.Context, session teraSession, paths []string) error {
+	if session.JSToken == "" {
+		return fmt.Errorf("%w: reconnect this account with jsToken to delete folders", errTeraWriteCredentials)
+	}
+	fileList, _ := json.Marshal(paths)
+	if session.BDSToken == "" {
+		result, err := t.browserJSON(ctx, session, http.MethodPost, "/api/filemanager", url.Values{"opera": {"delete"}, "app_id": {"250528"}, "web": {"1"}, "channel": {"dubox"}, "clienttype": {"0"}, "jsToken": {session.JSToken}}, url.Values{"filelist": {string(fileList)}, "async": {"0"}})
+		return teraDeleteResult(result, err)
+	}
+	result, err := t.browserJSON(ctx, session, http.MethodPost, "/rest/2.0/xpan/file", url.Values{"method": {"filemanager"}, "opera": {"delete"}, "bdstoken": {session.BDSToken}, "jsToken": {session.JSToken}}, url.Values{"filelist": {string(fileList)}, "async": {"0"}})
+	return teraDeleteResult(result, err)
+}
+
+func teraDeleteResult(result map[string]json.RawMessage, err error) error {
+	if err != nil {
+		return err
+	}
+	var info []struct {
+		Errno int `json:"errno"`
+	}
+	if raw := result["info"]; len(raw) > 0 && json.Unmarshal(raw, &info) != nil {
+		return errors.New("TeraBox delete result is invalid; refresh the list")
+	}
+	for _, item := range info {
+		if item.Errno != 0 {
+			return fmt.Errorf("TeraBox could not delete every folder (error %d); refresh the list", item.Errno)
+		}
+	}
+	return nil
+}
+
 type teraSharedItem struct {
 	ID    teraJSONInt64 `json:"fs_id"`
 	Name  string        `json:"server_filename"`
@@ -346,6 +377,42 @@ func (t *teraService) renameDriveFolder(ctx context.Context, accountID int, file
 		}
 	}
 	return errors.New("TeraBox accepted rename but the new name could not be verified; refresh the folder list")
+}
+
+func (t *teraService) deleteDriveFolders(ctx context.Context, accountID int, fileIDs []int64) error {
+	if accountID < 1 || len(fileIDs) == 0 || len(fileIDs) > 100 {
+		return errors.New("Choose 1–100 folders to delete")
+	}
+	listing, err := t.rootNames(ctx, accountID, 0)
+	if err != nil {
+		return err
+	}
+	if !listing.complete {
+		return errors.New("Folder listing is incomplete; narrow the account root")
+	}
+	byID := make(map[int64]string, len(listing.files))
+	for _, file := range listing.files {
+		if file.IsDir == 1 {
+			byID[file.ID] = file.Path
+		}
+	}
+	paths := make([]string, 0, len(fileIDs))
+	seen := make(map[int64]bool, len(fileIDs))
+	for _, id := range fileIDs {
+		folderPath := byID[id]
+		if id <= 0 || seen[id] || folderPath == "" || path.Dir(folderPath) != listing.root {
+			return errors.New("Selection contains a duplicate or missing root folder; refresh the list")
+		}
+		seen[id] = true
+		paths = append(paths, folderPath)
+	}
+	session, err := t.store.teraSession(ctx, t.key, accountID)
+	if err != nil {
+		return err
+	}
+	operation, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	return t.provider.deleteFolders(operation, session, paths)
 }
 
 func (t *teraService) copyDriveFolders(ctx context.Context, sourceID, targetID int, fileIDs []int64) (teraDriveResult, error) {

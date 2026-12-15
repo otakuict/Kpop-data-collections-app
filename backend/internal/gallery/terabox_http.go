@@ -250,6 +250,32 @@ func registerTeraBox(admin *gin.RouterGroup, store *Store, key string, sheet *Sh
 		}
 		c.JSON(200, gin.H{"renamed": true})
 	})
+	admin.POST("/terabox/drive/delete", func(c *gin.Context) {
+		if !exclusive(c) {
+			return
+		}
+		defer func() { <-slot }()
+		var input struct {
+			AccountID int     `json:"accountId"`
+			FileIDs   []int64 `json:"fileIds"`
+		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
+		decoder := json.NewDecoder(c.Request.Body)
+		decoder.DisallowUnknownFields()
+		if decoder.Decode(&input) != nil || input.AccountID < 1 || len(input.FileIDs) == 0 || len(input.FileIDs) > 100 {
+			c.JSON(400, gin.H{"error": "Choose 1–100 folders to delete"})
+			return
+		}
+		if err := service.deleteDriveFolders(c.Request.Context(), input.AccountID, input.FileIDs); err != nil {
+			if errors.Is(err, errTeraWriteCredentials) {
+				c.JSON(422, gin.H{"error": err.Error(), "code": "TERABOX_WRITE_CREDENTIALS_MISSING"})
+				return
+			}
+			c.JSON(502, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(200, gin.H{"deleted": len(input.FileIDs)})
+	})
 	admin.POST("/terabox/drive/copy", func(c *gin.Context) {
 		if !exclusive(c) {
 			return
