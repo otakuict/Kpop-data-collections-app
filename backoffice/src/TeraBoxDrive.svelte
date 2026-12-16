@@ -32,7 +32,9 @@
  function toggleDeleteMode(){deleteMode=!deleteMode;editing=null;confirmDelete=false;for(const panel of panels)panel.selected=[];error='';}
  const selectedForDelete=()=>folders(panels[0]).filter(entry=>panels[0].selected.includes(entry.fileId));
  const rightHasFolder=(name)=>folders(panels[1]).some(entry=>entry.name===name);
- const matchesSelection=(index,entry)=>panels[index].selected.includes(entry.fileId)||folders(panels[1-index]).some(other=>other.name===entry.name&&panels[1-index].selected.includes(other.fileId));
+ const matchesOtherSelection=(index,entry)=>folders(panels[1-index]).some(other=>other.name===entry.name&&panels[1-index].selected.includes(other.fileId));
+ const matchesSelection=(index,entry)=>panels[index].selected.includes(entry.fileId)||matchesOtherSelection(index,entry);
+ const matchCount=(index)=>folders(panels[index]).filter(entry=>matchesOtherSelection(index,entry)).length;
  function showDeleteDialog(node){node.showModal();return {destroy(){node.close();}};}
  async function deleteSelected(){
   if(working||!confirmDelete)return;
@@ -71,7 +73,7 @@
     <p class="drive-root">Root: <code>{panel.root||selectedAccount(panel.accountId)?.root||'Connect account first'}</code></p>
     {#if panel.error}<p class="alert error" role="alert">{panel.error}</p>{/if}
     <div class="folder-scroll" role="region" aria-label={`Folders in account ${panel.accountId}`}>
-     <table><thead><tr><th><span class="sr-only">Select</span></th><th>FOLDER</th><th>FILES</th><th>MODIFIED</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>
+     <table><thead><tr><th><span class="sr-only">Select</span></th><th>FOLDER{#if panels[1-index].selected.length}<span class="match-count" role="status">{matchCount(index)} {matchCount(index)===1?'match':'matches'}</span>{/if}</th><th>FILES</th><th>MODIFIED</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>
       {#if panel.loading}<tr><td colspan="5" class="table-status">Reading folders…</td></tr>
       {:else if !selectedAccount(panel.accountId)}<tr><td colspan="5" class="table-status">Connect this account in TeraBox auth.</td></tr>
       {:else if !folders(panel).length}<tr><td colspan="5" class="table-status">No folders in this root.</td></tr>
@@ -86,6 +88,7 @@
 </div>
 
 <style>
+ .match-count{display:inline-block;margin-left:9px;color:#69dda3;font-size:10px;font-weight:700;letter-spacing:0;text-transform:none;white-space:nowrap}
  .delete-actions{display:flex;justify-content:flex-end;gap:8px;margin-bottom:12px}
  .delete-button{background:#b93446;color:white;border-color:#e45b69}.delete-button:hover:not(:disabled){background:#d63d50}.delete-button[aria-pressed="true"]{box-shadow:0 0 0 2px #f47484}.folder-scroll tr.delete-highlight td{background:#6b2438;color:#fff}.folder-scroll tr.match-highlight td{background:#174a38;color:#eafff2}.delete-modal{background:#101b2b;color:#fff;border:1px solid #e45b69;border-radius:12px;padding:22px;width:min(520px,calc(100% - 32px));max-height:80vh;overflow:auto;box-shadow:0 16px 50px #0008}.delete-modal::backdrop{background:#000a}.delete-modal h2{margin:0 0 10px}.delete-modal p{color:#d8ebf5}.delete-modal ul{padding-left:22px;max-height:45vh;overflow:auto}.delete-modal li{margin:7px 0}.modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
  .copy-job-list{max-height:calc(15 * 52px);overflow-y:auto;scrollbar-gutter:stable;overscroll-behavior:contain}

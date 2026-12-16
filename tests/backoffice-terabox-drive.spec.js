@@ -11,7 +11,7 @@ test('TeraBox workspace lists both accounts, renames and copies selected folders
   if(path==='/api/sets')return route.fulfill({json:{items:[],total:0}});
   if(path==='/api/facets')return route.fulfill({json:{total:0,ready:0,complete:0,groups:[],sources:[]}});
   if(path==='/api/admin/terabox/accounts')return route.fulfill({json:{accounts:[{id:1,label:'First',root:'/A',configured:true},{id:2,label:'Second',root:'/B',configured:true},{id:3,label:'Third',root:'/C',configured:true}]}});
-  if(path==='/api/admin/terabox/names'){calls.push({path,body});const id=body.accountId;const entries=[{fileId:id*11,name:`Album ${' ABC'[id]}`,path:`/${' ABC'[id]}/Album ${' ABC'[id]}`,isDir:true,modifiedAt:'2026-12-07T00:00:00Z',...(id<3?{fileCount:id===1?1556:20}:{})}];if(id===2)entries.push({fileId:23,name:'Album A',path:'/B/Album A',isDir:true,fileCount:1556});const stale=id===1&&deleted&&staleReads-- > 0;return route.fulfill({json:{accountId:id,root:['','/A','/B','/C'][id],entries:id===1&&deleted&&!stale?[]:entries,complete:true,scanned:entries.length,warnings:[]}});}
+  if(path==='/api/admin/terabox/names'){calls.push({path,body});const id=body.accountId;const entries=[{fileId:id*11,name:`Album ${' ABC'[id]}`,path:`/${' ABC'[id]}/Album ${' ABC'[id]}`,isDir:true,modifiedAt:'2026-12-07T00:00:00Z',...(id<3?{fileCount:id===1?1556:20}:{})}];if(id===1)entries.push({fileId:12,name:'Album B',path:'/A/Album B',isDir:true,fileCount:17});if(id===2)entries.push({fileId:23,name:'Album A',path:'/B/Album A',isDir:true,fileCount:1556});const stale=id===1&&deleted&&staleReads-- > 0;return route.fulfill({json:{accountId:id,root:['','/A','/B','/C'][id],entries:id===1&&deleted&&!stale?entries.filter(entry=>entry.fileId!==11):entries,complete:true,scanned:entries.length,warnings:[]}});}
   if(path==='/api/admin/terabox/drive/delete'){calls.push({path,body});deleted=true;return route.fulfill({json:{deleted:body.fileIds.length}});}
   if(path.startsWith('/api/admin/terabox/drive/recount/')&&request.method()==='GET')return route.fulfill({json:{accountId:Number(path.split('/').at(-1)),status:'idle',total:0,completed:0,error:''}});
   if(path==='/api/admin/terabox/drive/recount'){calls.push({path,body});return route.fulfill({json:{accountId:body.accountId,status:'running',total:1,completed:0,error:''}});}
@@ -36,6 +36,7 @@ test('TeraBox workspace lists both accounts, renames and copies selected folders
  await page.getByRole('checkbox',{name:'Select Album A in account 1'}).check();
  await expect(page.getByRole('region',{name:'Folders in account 1'}).getByRole('row',{name:/Album A/})).toHaveClass(/delete-highlight/);
  await expect(page.getByRole('region',{name:'Folders in account 2'}).getByRole('row',{name:/Album A/})).toHaveClass(/delete-highlight/);
+ await expect(page.getByRole('region',{name:'Folders in account 2'}).locator('.match-count')).toHaveText('1 match');
  await page.getByRole('button',{name:'Delete check'}).click();
  await expect(page.getByRole('dialog')).toContainText('Album A — Found in right table');
  await page.getByRole('dialog').getByRole('button',{name:'Cancel'}).click();
@@ -43,7 +44,13 @@ test('TeraBox workspace lists both accounts, renames and copies selected folders
  await page.getByRole('checkbox',{name:'Select Album A in account 2'}).check();
  await expect(page.getByRole('region',{name:'Folders in account 1'}).getByRole('row',{name:/Album A/})).toHaveClass(/match-highlight/);
  await expect(page.getByRole('region',{name:'Folders in account 2'}).getByRole('row',{name:/Album A/})).toHaveClass(/match-highlight/);
+ await expect(page.getByRole('region',{name:'Folders in account 1'}).locator('.match-count')).toHaveText('1 match');
  await page.getByRole('checkbox',{name:'Select Album A in account 2'}).uncheck();
+ await page.getByRole('checkbox',{name:'Select Album A in account 1'}).check();
+ await page.getByRole('checkbox',{name:'Select Album B in account 1'}).check();
+ await expect(page.getByRole('region',{name:'Folders in account 2'}).locator('.match-count')).toHaveText('2 matches');
+ await page.getByRole('checkbox',{name:'Select Album A in account 1'}).uncheck();
+ await page.getByRole('checkbox',{name:'Select Album B in account 1'}).uncheck();
  expect(await page.getByRole('region',{name:'Folders in account 1'}).evaluate(node=>getComputedStyle(node).overflowY)).toBe('auto');
  expect(await page.getByRole('region',{name:'Folders in account 2'}).evaluate(node=>getComputedStyle(node).overflowY)).toBe('auto');
  await page.getByRole('button',{name:'Rename Album A in account 1'}).click();
@@ -60,6 +67,7 @@ test('TeraBox workspace lists both accounts, renames and copies selected folders
  await expect(page.getByRole('region',{name:'Folders in account 3'})).toContainText('Album C');
  await expect(page.getByLabel('File count unavailable for Album C')).toBeVisible();
  await page.getByRole('checkbox',{name:'Select Album A in account 1'}).check();
+ await expect(page.getByRole('region',{name:'Folders in account 3'}).locator('.match-count')).toHaveText('0 matches');
  await page.getByRole('button',{name:'Copy gradually to account 3'}).click();
  expect(calls.filter(call=>call.path.endsWith('copy-jobs')).at(-1).body).toEqual({accountId:1,targetAccountId:3,fileId:11});
  await page.getByLabel('Show account on left').selectOption('3');
@@ -87,7 +95,8 @@ test('TeraBox workspace lists both accounts, renames and copies selected folders
  await page.getByRole('checkbox',{name:'Select Album A in account 1'}).check();
  await page.getByRole('button',{name:'Delete check'}).click();
  await page.getByRole('dialog').getByRole('button',{name:'Confirm delete'}).click();
- await expect(page.getByRole('region',{name:'Folders in account 1'})).toContainText('No folders in this root');
+ await expect(page.getByRole('region',{name:'Folders in account 1'})).toContainText('Album B');
+ await expect(page.getByRole('region',{name:'Folders in account 1'})).not.toContainText('Album A');
  expect(staleReads).toBe(0);
  expect(calls.find(call=>call.path.endsWith('/delete')).body).toEqual({accountId:1,fileIds:[11]});
  await page.getByLabel('Show account on right').selectOption('3');
