@@ -265,4 +265,19 @@ footer{border-top-color:#b4dbff40}
 .group-tag:is(button):hover{color:#e8faff;border-color:#80d8f7}
 @media(max-width:900px){.gallery-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.archive-filters .search-box{max-width:none;flex-basis:100%}.archive-filters>label:not(.search-box){flex:1}.archive-filters input[type=date]{min-width:0;width:100%}.quick-groups button{min-height:51px}}
+
+/* Keep all artist filters visible, with fifteen per row on wide screens. */
+.collection-heading .quick-groups{display:grid;grid-template-columns:repeat(15,minmax(0,1fr));gap:6px;overflow:visible;flex:1;padding:5px 0 10px}
+.quick-groups button{min-width:0;width:100%;white-space:normal;overflow-wrap:anywhere;padding:8px 4px;font-size:11px;line-height:1.2;color:hsl(var(--artist-hue, 195) 75% 82%);border-color:hsl(var(--artist-hue, 195) 55% 63% / .7);background:hsl(var(--artist-hue, 195) 55% 27% / .5)}
+.quick-groups button:hover{background:hsl(var(--artist-hue, 195) 60% 38% / .7)}
+.quick-groups button.selected{color:#07192a;background:hsl(var(--artist-hue, 195) 80% 73%);border-color:hsl(var(--artist-hue, 195) 90% 83%);box-shadow:0 0 16px hsl(var(--artist-hue, 195) 90% 65% / .5)}
+.quick-groups button small{color:inherit;opacity:.78}
+.quick-groups button.selected small{color:inherit}
+.group-tag{color:hsl(var(--artist-hue, 195) 85% 82%);border-color:hsl(var(--artist-hue, 195) 65% 60%);background:hsl(var(--artist-hue, 195) 55% 28% / .7);box-shadow:0 0 11px hsl(var(--artist-hue, 195) 85% 60% / .35)}
+.card-title-row .card-title{width:auto;flex:0 1 auto;margin:7px 0 5px}
+.card-title-row .copy-name{flex-shrink:0;margin:0 0 1px}
+.archive-filters>.collection-icon{margin-left:auto;flex-shrink:0}
+@media(max-width:1200px){.collection-heading .quick-groups{grid-template-columns:repeat(10,minmax(0,1fr))}}
+@media(max-width:800px){.collection-heading .quick-groups{grid-template-columns:repeat(6,minmax(0,1fr))}}
+@media(max-width:560px){.collection-heading .quick-groups{grid-template-columns:repeat(3,minmax(0,1fr))}.archive-filters .search-box{min-width:0;flex:1 1 calc(100% - 65px);order:0}.archive-filters>.collection-icon{display:flex;order:1}.archive-filters>label:not(.search-box),.archive-filters>.reset{flex:0 1 auto;order:2}}
 @media(max-width:360px){.gallery-grid{grid-template-columns:1fr}}
