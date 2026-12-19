@@ -3,7 +3,7 @@ const {test,expect}=require('@playwright/test');
 test('neon badges retain their colors and card link matches the detail link',async({page})=>{
  const example='https://ganknow.com/services/example-post';
  await page.addInitScript(()=>{
-  localStorage.setItem('bias.quick-guide.hidden.v1','1');
+  localStorage.setItem('bias.wishlist-welcome.hidden.v1','1');
   localStorage.setItem('bias.analytics-consent.v1',JSON.stringify({choice:'rejected',expiresAt:Date.now()+86400000}));
  });
  await page.route('**/api/facets',route=>route.fulfill({json:{groups:[],total:1,ready:1}}));

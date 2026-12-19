@@ -1,6 +1,6 @@
 const { test, expect } = require('@playwright/test');
 test.beforeEach(async ({ page }) => {
- await page.addInitScript(() => localStorage.setItem('bias.quick-guide.hidden.v1', '1'));
+ await page.addInitScript(() => localStorage.setItem('bias.wishlist-welcome.hidden.v1', '1'));
  await page.addInitScript(() => localStorage.setItem('bias.analytics-consent.v1', JSON.stringify({choice:'rejected',expiresAt:Date.now()+180*86400000})));
 });
 
@@ -79,7 +79,7 @@ test('changing a filter discards an in-flight next batch and resets the list', a
  });
  await page.goto('/');await expect(page.locator('.gallery-card')).toHaveCount(24);
  await reachEnd(page);await pending;
- await page.getByRole('button', { name: 'aespa', exact: true }).click();
+ await page.locator('.quick-groups button').filter({hasText:'aespa'}).click();
  await expect(page.locator('.gallery-card')).toHaveCount(2);
  release();await expect(page.locator('.gallery-card')).toHaveCount(2);
  await expect(page.locator('.card-title')).toHaveText(['Scroll set 1', 'Scroll set 2']);

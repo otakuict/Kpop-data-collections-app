@@ -10,7 +10,7 @@ const sets = [
 ].map((set, index) => ({ ...set, id: index + 1, date: '2026-10-07', source: 'Fixture', example: '', notes: '', images: [], imageState: 'missing' }));
 
 test.beforeEach(async ({ page }) => {
- await page.addInitScript(() => localStorage.setItem('bias.quick-guide.hidden.v1', '1'));
+ await page.addInitScript(() => localStorage.setItem('bias.wishlist-welcome.hidden.v1', '1'));
  await page.addInitScript(() => localStorage.setItem('bias.analytics-consent.v1', JSON.stringify({choice:'rejected',expiresAt:Date.now()+180*86400000})));
  await page.route('**/api/facets', route => route.fulfill({ json: {
   total: sets.length, ready: 0, groups: [{ name: 'aespa', count: 5 }, { name: 'IVE', count: 1 }],
@@ -35,7 +35,7 @@ test('the collection heading is removed and existing ribbons filter alongside ar
  await expect(page.locator('.card-title')).toHaveText(['New aespa', 'Both ribbons', 'New IVE']);
  await expect(page).toHaveURL(/ribbon=new/);
  await page.locator('.collection-content').screenshot({ path: `test-results/ribbon-filter-${testInfo.project.name}.png` });
- await page.getByRole('button', { name: 'aespa', exact: true }).click();
+ await page.locator('.quick-groups button').filter({hasText:'aespa'}).click();
  await expect(page.locator('.card-title')).toHaveText(['New aespa', 'Both ribbons']);
  await ribbon.selectOption('selective');
  await expect(page.locator('.card-title')).toHaveText(['Selective aespa', 'Both ribbons']);

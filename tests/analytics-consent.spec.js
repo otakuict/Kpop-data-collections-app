@@ -2,7 +2,7 @@ const { test, expect } = require("@playwright/test");
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() =>
-    localStorage.setItem("bias.quick-guide.hidden.v1", "1"),
+    localStorage.setItem("bias.wishlist-welcome.hidden.v1", "1"),
   );
 });
 

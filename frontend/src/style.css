@@ -282,3 +282,51 @@ footer{border-top-color:#b4dbff40}
 @media(max-width:800px){.collection-heading .quick-groups{grid-template-columns:repeat(6,minmax(0,1fr))}}
 @media(max-width:560px){.collection-heading .quick-groups{grid-template-columns:repeat(3,minmax(0,1fr))}.archive-filters .search-box{min-width:0;flex:1 1 calc(100% - 65px);order:0}.archive-filters>.collection-icon{display:flex;order:1}.archive-filters>label:not(.search-box),.archive-filters>.reset{flex:0 1 auto;order:2}}
 @media(max-width:360px){.gallery-grid{grid-template-columns:1fr}}
+
+/* First visit wish list reveal. */
+dialog.wishlist-welcome{display:flex;align-items:center;justify-content:center;inset:0;margin:0;width:100vw;max-width:none;height:100dvh;max-height:none;padding:0;border:0;background:transparent;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;overflow:auto;color:#f0f8ff}
+dialog.wishlist-welcome::backdrop{background:rgba(2,9,19,.72);backdrop-filter:none;-webkit-backdrop-filter:none}
+dialog.wishlist-welcome.closing::backdrop{animation:wishlist-backdrop-fade .76s .16s linear both}
+.wishlist-welcome-content{width:min(1200px,calc(100vw - 64px));max-height:100dvh;padding:24px;overflow:auto}
+.wishlist-welcome.arriving .wishlist-welcome-content,.wishlist-welcome.arriving .wishlist-welcome-grid{overflow:visible}
+.wishlist-welcome.closing .wishlist-welcome-content{animation:wishlist-content-fade .76s .16s linear both}
+@keyframes wishlist-content-fade{from{opacity:1}to{opacity:0}}
+@keyframes wishlist-backdrop-fade{from{background:rgba(2,9,19,.72)}to{background:rgba(2,9,19,0)}}
+.wishlist-welcome-header{display:flex;justify-content:space-between;gap:24px;align-items:flex-start;margin-bottom:20px}
+.wishlist-welcome-header h2,.wishlist-welcome-header p,.wishlist-welcome-eyebrow{text-shadow:0 2px 10px #000,0 0 20px #061523}
+.wishlist-welcome-eyebrow{font-size:10px;letter-spacing:2px;color:#7ee3bc;font-weight:700}
+.wishlist-welcome-header h2{margin:6px 0 4px;font:650 clamp(22px,2.4vw,32px) 'Manrope',sans-serif;letter-spacing:-.7px}
+.wishlist-welcome-header h2 span{color:#7ee3bc}
+.wishlist-typing-caret{display:inline-block;width:2px;height:.9em;margin-left:3px;vertical-align:-.08em;background:#7ee3bc;box-shadow:0 0 8px #7ee3bc;animation:wishlist-caret-blink .8s steps(1,end) infinite}
+@keyframes wishlist-caret-blink{50%{opacity:0}}
+.wishlist-welcome-header p{margin:0;color:#bcd1e4;font-size:12px}
+.wishlist-welcome-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;max-height:min(65vh,660px);overflow-y:auto;overflow-x:hidden;padding:6px 5px 18px;scrollbar-color:#5e9db7 transparent;scrollbar-width:thin}
+.wishlist-welcome-card{display:block;min-width:0;padding:0;text-align:left;border:1px solid #80bcd77a;border-radius:12px;overflow:hidden;background:#102b42;box-shadow:0 8px 24px #0006;animation:wishlist-drop .65s cubic-bezier(.28,.02,.55,1) both;animation-delay:var(--drop-delay);will-change:transform,filter}
+.wishlist-welcome-card:hover{transform:translateY(-4px);border-color:#a5edce;box-shadow:0 14px 30px #0008,0 0 22px #7ee3bc66;color:#fff}
+.wishlist-welcome.closing .wishlist-welcome-card{animation:wishlist-card-charge .44s ease-in-out both;border-color:#9beeff}
+@keyframes wishlist-card-charge{0%{box-shadow:0 0 8px #47c9ff33}50%{box-shadow:0 0 18px 5px #9deeff80,0 0 40px 13px #2caeff5e}100%{box-shadow:0 0 12px 3px #89eaff80,0 0 28px 8px #2caeff44}}
+.wishlist-welcome-image{display:block;position:relative;aspect-ratio:4/3;background:#16334c;color:#7da6bb}
+.wishlist-welcome-image img{display:block;width:100%;height:100%;object-fit:cover;object-position:center 30%}
+.wishlist-welcome-image>svg{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%)}
+.wishlist-welcome-ribbon{position:absolute;top:12px;right:10px;padding:5px 9px;border-radius:5px;background:#168252;color:white;font-size:10px;font-weight:700;box-shadow:0 0 14px #66e2a88c}
+.wishlist-welcome-meta{display:flex;flex-direction:column;align-items:flex-start;gap:7px;padding:12px}
+.wishlist-welcome-meta small{font-size:9px;color:#adc7d8}
+.wishlist-welcome-meta strong{font-size:12px;line-height:1.4;min-height:34px;overflow-wrap:anywhere}
+.wishlist-welcome-meta .group-tag{font-size:10px}
+.wishlist-welcome-preference{display:flex;align-items:center;gap:10px;width:max-content;min-height:42px;margin:18px 5px 0 auto;padding:9px 14px;border:1px solid #91d8f0a8;border-radius:9px;background:#103047e8;color:#f0fbff;font-size:13px;font-weight:650;box-shadow:0 0 16px #70d9f46b;cursor:pointer}
+.wishlist-welcome-preference input{width:18px;height:18px;margin:0;accent-color:#77e8c0;cursor:pointer}
+@keyframes wishlist-drop{0%{opacity:.7;transform:translateY(-100vh) rotate(-4deg) scaleY(1.08);filter:blur(10px)}55%{opacity:1;filter:blur(6px)}76%{transform:translateY(14px) rotate(1deg) scaleY(1);filter:blur(1px)}90%{transform:translateY(-5px) rotate(-.4deg);filter:blur(0)}100%{transform:translateY(0) rotate(0);filter:blur(0)}}
+@media(prefers-reduced-motion:reduce){.wishlist-welcome-card,.wishlist-welcome.closing .wishlist-welcome-card{animation:none}}
+@media(prefers-reduced-motion:reduce){.wishlist-typing-caret{animation:none}}
+@media(max-width:900px){dialog.wishlist-welcome{display:none}}
+.wishlist-guide-trail{position:fixed;inset:0;z-index:100;width:100vw;height:100vh;pointer-events:none;overflow:visible;opacity:.5}
+.wishlist-guide-ray-halo,.wishlist-guide-ray-line{fill:none;stroke-linecap:round;stroke:#71dfff}
+.wishlist-guide-ray-halo{stroke-width:13;filter:blur(7px)}
+.wishlist-guide-ray-line{stroke-width:2.5;filter:drop-shadow(0 0 6px #7ce7ff)}
+.wishlist-guide-ray-head{fill:#edffff;filter:drop-shadow(0 0 8px #67d8ff)}
+.wishlist-guide-ray-source{fill:#c7f7ff;filter:drop-shadow(0 0 8px #58d4ff);animation:wishlist-source-fade .48s ease-out both}
+@keyframes wishlist-source-fade{0%,30%{opacity:.9;r:6}100%{opacity:0;r:2}}
+.ribbon-filter.wishlist-filter-glow{border-radius:8px;animation:wishlist-filter-ping 1.1s ease-out both}
+.ribbon-filter.wishlist-filter-glow select{color:#d6fff0}
+@keyframes wishlist-filter-ping{0%,100%{box-shadow:0 0 0 0 transparent;background:transparent}35%{box-shadow:0 0 12px 5px #91fff580,0 0 34px 13px #54def159;background:#285d73}65%{box-shadow:0 0 7px 3px #91fff580,0 0 20px 7px #54def146;background:#1a465b}}
+@media(prefers-reduced-motion:reduce){.ribbon-filter.wishlist-filter-glow{animation:none;background:#285d73;box-shadow:0 0 12px 5px #91fff580}}

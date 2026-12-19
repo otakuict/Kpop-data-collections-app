@@ -2,10 +2,9 @@
  import { onMount } from 'svelte';
  import CardCarousel from './CardCarousel.svelte';
  import GalleryTable from './GalleryTable.svelte';
- import QuickGuide from './QuickGuide.svelte';
+ import WishlistWelcome from './WishlistWelcome.svelte';
  import AnalyticsConsent from './AnalyticsConsent.svelte';
  import { consentKey, readAnalyticsConsent, saveAnalyticsConsent } from './analytics-consent.js';
- import { shouldShowGuide, saveGuidePreference } from './guide-preference.js';
  import { sourceHue } from './source-colors.js';
  import { floatingCard } from './floating-card.js';
  import { Asterisk, ArrowUpRight, ArrowRight, Search, X, ChevronLeft, ChevronRight, Image as ImageIcon, LayoutGrid, TableProperties, CircleHelp, Send, Copy, Check } from '@lucide/svelte';
@@ -18,7 +17,10 @@
  let online=$state(null);
  let consentChoice=$state(null), consentPanel=$state();
  let preferencePersisted=false, presenceRequest, cookieRemoval=Promise.resolve();
- let view=$state(initial.get('view')==='table'?'table':'cards'), guide=$state(false), guideHidden=$state(false);
+ let view=$state(initial.get('view')==='table'?'table':'cards');
+ let wishlistWelcome=$state(false), wishlistSets=$state([]), wishlistClosing=false;
+ let wishlistChecking=false, wishlistSignature='', wishlistSeenThisVisit='';
+ const wishlistDismissedKey='bias.wishlist-welcome.dismissed-version.v1';
  let activeRequest, timer, queryVersion=0;
  let cardOrigin,dialogNode,openingAnimation,closing=false;
  const sections=$derived(groupSets(items,by));
@@ -62,7 +64,7 @@
   saveAnalyticsConsent(choice);consentChoice=choice;preferencePersisted=readAnalyticsConsent()===choice;
   if(choice!=='accepted'){presenceRequest?.abort();online=null;clearVisitorCookie();}
  }
- function showCookieSettings(){close();guide=false;consentPanel.openSettings();}
+ function showCookieSettings(){close();consentPanel.openSettings();}
  $effect(()=>{
   if(!mounted||consentChoice!=='accepted')return;
   const controller=new AbortController();presenceRequest=controller;
@@ -88,12 +90,16 @@
   return()=>{controller.abort();clearInterval(interval);document.removeEventListener('visibilitychange',visible);};
  });
  onMount(()=>{
-  syncConsent();guideHidden=!shouldShowGuide();guide=!guideHidden;mounted=true;
+  syncConsent();mounted=true;
+  offerWishlist();
   json('/api/facets').then(result=>facets=result).catch(()=>{});
   function changed(event){if(event.key===null||event.key===consentKey)syncConsent();}
   function reconnected(){if(consentChoice!=='accepted')clearVisitorCookie();}
+  function checkWishlist(){if(!document.hidden)offerWishlist();}
+  const wishlistPoll=setInterval(checkWishlist,30000);
   window.addEventListener('storage',changed);window.addEventListener('online',reconnected);
-  return()=>{activeRequest?.abort();clearTimeout(copyTimer);window.removeEventListener('storage',changed);window.removeEventListener('online',reconnected);};
+  window.addEventListener('focus',checkWishlist);document.addEventListener('visibilitychange',checkWishlist);
+  return()=>{activeRequest?.abort();clearTimeout(copyTimer);clearInterval(wishlistPoll);window.removeEventListener('storage',changed);window.removeEventListener('online',reconnected);window.removeEventListener('focus',checkWishlist);document.removeEventListener('visibilitychange',checkWishlist);};
  });
  function loadMore(){if(!loading&&!loadingMore&&!error&&!moreError&&items.length<total)load({q,group,ribbon,from,to,sort},page+1);}
  function infiniteScroll(node){
@@ -114,7 +120,7 @@
   try { await navigator.clipboard.writeText(set.title); copiedId=set.id; clearTimeout(copyTimer); copyTimer=setTimeout(()=>copiedId=null,2000); }
   catch { copiedId=null; }
  }
- function open(set,index=0){cardOrigin=document.querySelector(`[data-set-id="${set.id}"]`)?.getBoundingClientRect();selected=set;imageIndex=index;landscape=false;}
+ function open(set,index=0,origin){cardOrigin=(origin||document.querySelector(`[data-set-id="${set.id}"]`))?.getBoundingClientRect();selected=set;imageIndex=index;landscape=false;}
  function close(event){
   event?.preventDefault?.();
   if(closing)return;
@@ -129,8 +135,92 @@
  }
  function moveImage(direction){imageIndex=(imageIndex+direction+selected.images.length)%selected.images.length;landscape=false;}
  function imageLoaded(event){landscape=event.currentTarget.naturalWidth>event.currentTarget.naturalHeight;}
- function showGuide(){close();guideHidden=!shouldShowGuide();guide=true;}
- function closeGuide(hidden){saveGuidePreference(hidden);guideHidden=hidden;guide=false;}
+ async function offerWishlist(){
+  if(!window.matchMedia('(min-width: 901px)').matches||wishlistWelcome||wishlistClosing||wishlistChecking)return;
+  wishlistChecking=true;
+  try {
+   const first=await json('/api/sets?ribbon=wishlist&limit=200');
+   const sets=[...(first.items||[])];
+   for(let page=2;sets.length<first.total;page++){
+    const next=await json(`/api/sets?ribbon=wishlist&limit=200&page=${page}`);
+    if(!next.items?.length)break;
+    sets.push(...next.items);
+   }
+   const signature=JSON.stringify(sets);
+   let dismissed='';
+   try {
+    dismissed=localStorage.getItem(wishlistDismissedKey)||'';
+    if(!dismissed&&localStorage.getItem('bias.wishlist-welcome.hidden.v1')==='1'){
+     localStorage.setItem(wishlistDismissedKey,signature);
+     localStorage.removeItem('bias.wishlist-welcome.hidden.v1');
+     dismissed=signature;
+    }
+   } catch {}
+   if(sets.length&&signature!==dismissed&&signature!==wishlistSeenThisVisit&&window.matchMedia('(min-width: 901px)').matches){wishlistSets=sets;wishlistSignature=signature;wishlistWelcome=true;}
+  } catch { /* Retry when the tab becomes active or the next poll runs. */ }
+  finally {wishlistChecking=false;}
+ }
+ function closeWishlist(event,dontShow=false,showHint=true){
+  if(wishlistClosing)return;
+  wishlistSeenThisVisit=wishlistSignature;
+  try {if(dontShow)localStorage.setItem(wishlistDismissedKey,wishlistSignature);else localStorage.removeItem(wishlistDismissedKey);}catch{}
+  if(!showHint){wishlistWelcome=false;return;}
+  wishlistClosing=true;
+  const dialog=document.querySelector('.wishlist-welcome');
+  const boxes=[...dialog.querySelectorAll('.wishlist-welcome-card')].map(card=>card.getBoundingClientRect());
+  const left=Math.min(...boxes.map(box=>box.left)),right=Math.max(...boxes.map(box=>box.right));
+  const top=Math.min(...boxes.map(box=>box.top)),bottom=Math.max(...boxes.map(box=>box.bottom));
+  const corners=[{x:left,y:top},{x:right,y:top},{x:left,y:bottom},{x:right,y:bottom}];
+  dialog.classList.add('closing');
+  setTimeout(()=>highlightRibbonFilter(corners,dialog),window.matchMedia('(prefers-reduced-motion: reduce)').matches?0:160);
+ }
+ function highlightRibbonFilter(corners,dialog){
+  const target=document.querySelector('.ribbon-filter');
+  if(!target){wishlistWelcome=false;wishlistClosing=false;return;}
+  const visible=target.getBoundingClientRect();
+  if(visible.top<0||visible.bottom>window.innerHeight)target.scrollIntoView({block:'center',behavior:'instant'});
+  requestAnimationFrame(()=>{
+   const bounds=target.getBoundingClientRect();
+   const destinations=[
+    {x:bounds.left,y:bounds.top},{x:bounds.right,y:bounds.top},
+    {x:bounds.left,y:bounds.bottom},{x:bounds.right,y:bounds.bottom}
+   ];
+   function flash(){
+    target.classList.remove('wishlist-filter-glow');void target.offsetWidth;target.classList.add('wishlist-filter-glow');
+    setTimeout(()=>target.classList.remove('wishlist-filter-glow'),1200);
+   }
+   if(window.matchMedia('(prefers-reduced-motion: reduce)').matches){wishlistWelcome=false;wishlistClosing=false;flash();return;}
+   const ns='http://www.w3.org/2000/svg';
+   const trail=document.createElementNS(ns,'svg');trail.classList.add('wishlist-guide-trail');
+   trail.setAttribute('viewBox',`0 0 ${window.innerWidth} ${window.innerHeight}`);
+   const rays=corners.map((source,index)=>{
+    const destination=destinations[index],shape=`M ${source.x} ${source.y} L ${destination.x} ${destination.y}`;
+    const halo=document.createElementNS(ns,'path'),line=document.createElementNS(ns,'path'),head=document.createElementNS(ns,'circle'),sourceGlow=document.createElementNS(ns,'circle');
+    for(const path of [halo,line]){path.setAttribute('d',shape);path.style.opacity='0';}
+    halo.classList.add('wishlist-guide-ray-halo');line.classList.add('wishlist-guide-ray-line');head.classList.add('wishlist-guide-ray-head');head.setAttribute('r','4');
+    head.style.opacity='0';
+    sourceGlow.classList.add('wishlist-guide-ray-source');sourceGlow.setAttribute('cx',source.x);sourceGlow.setAttribute('cy',source.y);sourceGlow.setAttribute('r','6');
+    trail.append(sourceGlow,halo,line,head);
+    const length=line.getTotalLength();
+    for(const path of [halo,line])path.style.strokeDasharray=`0 ${length}`;
+    return{halo,line,head,length,delay:index*35,opacity:[1,.8,.7,.9][index]};
+   });
+   dialog.append(trail);
+   const start=performance.now(),duration=620;
+   function frame(now){
+    const elapsed=now-start;
+    for(const ray of rays){
+     const progress=Math.min(1,Math.max(0,(elapsed-ray.delay)/duration));
+     const drawn=Math.max(.1,ray.length*progress),point=ray.line.getPointAtLength(drawn);
+     for(const path of [ray.halo,ray.line]){path.style.strokeDasharray=`${drawn} ${ray.length}`;path.style.opacity=String(progress?ray.opacity:0);}
+     ray.head.setAttribute('cx',point.x);ray.head.setAttribute('cy',point.y);ray.head.style.opacity=progress&&progress<1?'1':'0';
+    }
+    if(elapsed<duration+110)requestAnimationFrame(frame);else{trail.remove();wishlistWelcome=false;wishlistClosing=false;flash();}
+   }
+   requestAnimationFrame(frame);
+  });
+ }
+ function openWishlistSet(set){open(set,0,document.querySelector(`[data-wishlist-set-id="${set.id}"]`));}
  function keydown(e){if(e.key==='Escape')close();if(selected?.images.length>1&&e.key==='ArrowRight')moveImage(1);if(selected?.images.length>1&&e.key==='ArrowLeft')moveImage(-1);}
  function genieFrames(source,target){
    const dx=source.left+source.width/2-target.left-target.width/2,dy=source.top+source.height/2-target.top-target.height/2;
@@ -180,9 +270,9 @@
 
  <section class="archive" id="collection">
   <div class="collection-content">
-   <div class="collection-heading"><div class="quick-groups" aria-label="Filter by artist"><button class:selected={!group} aria-pressed={!group} onclick={()=>chooseGroup('')}><span>All sets</span><small>{facets.total}</small></button>{#each facets.groups as f}<button class:selected={group===f.name} aria-pressed={group===f.name} style={`--artist-hue: ${sourceHue(f.name)??190}`} onclick={()=>chooseGroup(f.name)}><span>{f.name}</span><small>{f.count}</small></button>{/each}</div><div class="collection-actions"><button class="guide-trigger" aria-label="Open short guide" title="Short guide" onclick={showGuide}><CircleHelp size={20}/></button></div></div>
+   <div class="collection-heading"><div class="quick-groups" aria-label="Filter by artist"><button class:selected={!group} aria-pressed={!group} onclick={()=>chooseGroup('')}><span>All sets</span><small>{facets.total}</small></button>{#each facets.groups as f}<button class:selected={group===f.name} aria-pressed={group===f.name} style={`--artist-hue: ${sourceHue(f.name)??190}`} onclick={()=>chooseGroup(f.name)}><span>{f.name}</span><small>{f.count}</small></button>{/each}</div></div>
    <div class="archive-filters"><label class="search-box"><Search size={17}/><input aria-label="Search image sets" placeholder="Search the archive..." bind:value={q} onpaste={pasteSearch} onblur={()=>q=q.trim()}/>{#if q}<button aria-label="Clear search" onclick={()=>q=''}><X size={13}/></button>{/if}</label><label>From <input aria-label="From date" type="date" bind:value={from}/></label><label>To <input aria-label="To date" type="date" bind:value={to}/></label>{#if filtered}<button class="reset" onclick={reset}><X size={13}/> Clear filters</button>{/if}<button class="collection-icon" aria-label={view==='cards'?'Switch to table view':'Switch to card view'} title={view==='cards'?'Table view':'Card view'} aria-pressed={view==='table'} aria-controls="collection-results" onclick={()=>view=view==='cards'?'table':'cards'}>{#if view==='cards'}<TableProperties size={23}/>{:else}<LayoutGrid size={23}/>{/if}</button></div>
-   <div class="collection-toolbar"><div class="view-controls"><label>Ribbon<select aria-label="Filter by ribbon type" bind:value={ribbon}><option value="">All types</option><option value="new">NEW</option><option value="selective">SELECTIVE</option><option value="wishlist">WISH LIST</option><option value="noTrade">NO TRADE</option></select></label><label>Group by<select aria-label="Group by" bind:value={by}><option value="none">None</option><option value="group">Artist</option><option value="date">Date</option></select></label><label>Sort<select aria-label="Sort sets" bind:value={sort}><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="name">Name A–Z</option></select></label></div></div>
+   <div class="collection-toolbar"><div class="view-controls"><label class="ribbon-filter">Ribbon<select aria-label="Filter by ribbon type" bind:value={ribbon}><option value="">All types</option><option value="new">NEW</option><option value="selective">SELECTIVE</option><option value="wishlist">WISH LIST</option><option value="noTrade">NO TRADE</option></select></label><label>Group by<select aria-label="Group by" bind:value={by}><option value="none">None</option><option value="group">Artist</option><option value="date">Date</option></select></label><label>Sort<select aria-label="Sort sets" bind:value={sort}><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="name">Name A–Z</option></select></label></div></div>
    {#if error}<div class="status error" role="alert"><CircleHelp size={25}/><h3>Couldn't load the archive</h3><p>{error}</p><button onclick={()=>load({q,group,ribbon,from,to,sort})}>Try again</button></div>
    {:else if loading}<div class="gallery-grid" aria-label="Loading image sets">{#each Array(6) as _}<div class="skeleton-card"><div></div><span></span><span></span></div>{/each}</div>
    {:else if !items.length}<div class="status"><Search size={30}/><h3>No moments found</h3><p>Try another artist, name, or date range.</p><button onclick={reset}>Reset filters <ArrowRight size={16}/></button></div>
@@ -205,5 +295,5 @@
  {:else}<div class="detail-image">{#if selected.images.length}<img src={selected.images[imageIndex].url} alt={selected.title} onload={imageLoaded}/>{#if selected.images.length>1}<div class="detail-pagination"><button aria-label="Previous image" onclick={()=>moveImage(-1)}><ChevronLeft size={18}/></button><span>{imageIndex+1} / {selected.images.length}</span><button aria-label="Next image" onclick={()=>moveImage(1)}><ChevronRight size={18}/></button></div>{/if}{:else}<div class="no-image"><ImageIcon size={40} strokeWidth={1}/><span>PREVIEW UNAVAILABLE</span><small>{selected.imageState==='missing'?'No example link in the source sheet.':'The original preview could not be retrieved.'}</small></div>{/if}</div><div class="detail-copy"><div class="eyebrow"><span class="group-tag" style={`--artist-hue: ${sourceHue(selected.group)??190}`}>{selected.group}</span></div><h2>{selected.title}</h2><dl><div><dt>Date added</dt><dd>{displayDate(selected.date)}</dd></div><div><dt>Source</dt><dd><span class="source-badge" class:unlisted={!selected.source.trim()} class:yoichi={selected.source.trim().toLowerCase()==='yoichi69'} style={`--shop-hue: ${sourceHue(selected.source)??0}`}>{selected.source||'Unlisted'}</span></dd></div><div><dt>Preview images</dt><dd>{selected.images.length}</dd></div></dl>{#if selected.notes}<p class="notes">{selected.notes}</p>{/if}{#if selected.importWarning}<p class="detail-warning">{selected.importWarning}</p>{/if}{#if selected.example.startsWith('https://')}<a class="source-link" href={selected.example} target="_blank" rel="noreferrer">Open example post <ArrowUpRight size={16}/></a>{:else if selected.example}<p class="notes">Source note: {selected.example}</p>{/if}<span class="detail-id">ARCHIVE / {String(selected.id).padStart(4,'0')}</span></div>{/if}
 </dialog>{/if}
 
-{#if guide}<QuickGuide hidden={guideHidden} onclose={closeGuide}/>{/if}
+{#if wishlistWelcome}<WishlistWelcome sets={wishlistSets} onclose={closeWishlist} onopen={openWishlistSet}/>{/if}
 <AnalyticsConsent bind:this={consentPanel} choice={consentChoice} onchange={chooseConsent}/>
