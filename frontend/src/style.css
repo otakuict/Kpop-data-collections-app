@@ -256,7 +256,8 @@ footer{border-top-color:#b4dbff40}
 .archive-filters .search-box{min-width:210px;flex:1;max-width:360px}
 .archive-filters>label:not(.search-box){display:flex;align-items:center;gap:7px;font-size:12px;color:#b4c2d2}
 .archive-filters input[type=date]{background:#10263b;color:#e4eef9;border:1px solid #38526d;border-radius:5px;padding:9px;min-height:40px}
-.archive-filters .reset{margin:0;align-items:center;white-space:nowrap}
+.archive-filters .reset{margin:0;align-items:center;justify-content:center;gap:7px;min-height:40px;padding:9px 13px;white-space:nowrap;border:1px solid #6bddf5;border-radius:8px;background:linear-gradient(135deg,#174968,#0d304d);color:#d6faff;font-size:12px;font-weight:650;box-shadow:inset 0 0 9px #65dffc33,0 0 9px #53d8f88c,0 0 20px #45cef04d;text-shadow:0 0 7px #8beaff;transition:background .18s,box-shadow .18s,transform .18s}
+.archive-filters .reset:hover,.archive-filters .reset:focus-visible{background:linear-gradient(135deg,#246888,#145078);color:#fff;box-shadow:inset 0 0 13px #8eefff66,0 0 13px #71e9ff,0 0 28px #55ddfa99;transform:translateY(-1px)}
 .card-title-row{display:flex;align-items:center;gap:8px}
 .card-title-row .card-title{min-width:0;flex:1}
 .copy-name{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:29px;min-height:29px;padding:4px;color:#b8d8e9;border:1px solid #3b6e88;border-radius:5px}
