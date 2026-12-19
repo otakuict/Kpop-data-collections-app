@@ -8,12 +8,12 @@
  import { shouldShowGuide, saveGuidePreference } from './guide-preference.js';
  import { sourceHue } from './source-colors.js';
  import { floatingCard } from './floating-card.js';
- import { Asterisk, ArrowUpRight, ArrowRight, Search, X, SlidersHorizontal, ChevronLeft, ChevronRight, Image as ImageIcon, LayoutGrid, TableProperties, CalendarDays, CircleHelp, Send } from '@lucide/svelte';
+ import { Asterisk, ArrowUpRight, ArrowRight, Search, X, ChevronLeft, ChevronRight, Image as ImageIcon, LayoutGrid, TableProperties, CircleHelp, Send, Copy, Check } from '@lucide/svelte';
  import { displayDate, groupSets, queryString } from './catalog.js';
  const initial = new URLSearchParams(window.location.search);
  let ribbon=$state(initial.get('ribbon')||''), q=$state(initial.get('q')||''), group=$state(initial.get('group')||''), from=$state(initial.get('from')||''), to=$state(initial.get('to')||''), sort=$state(initial.get('sort')||'newest');
  let by=$state('none'), page=$state(0), items=$state([]), total=$state(0), facets=$state({groups:[],total:0,ready:0});
- let loading=$state(true), error=$state(''), mounted=$state(false), selected=$state(null), imageIndex=$state(0), landscape=$state(false), about=$state(false), filtersOpen=$state(false);
+ let loading=$state(true), error=$state(''), mounted=$state(false), selected=$state(null), imageIndex=$state(0), landscape=$state(false), about=$state(false), copiedId=$state(null);
  let loadingMore=$state(false), moreError=$state('');
  let online=$state(null);
  let consentChoice=$state(null), consentPanel=$state();
@@ -93,7 +93,7 @@
   function changed(event){if(event.key===null||event.key===consentKey)syncConsent();}
   function reconnected(){if(consentChoice!=='accepted')clearVisitorCookie();}
   window.addEventListener('storage',changed);window.addEventListener('online',reconnected);
-  return()=>{activeRequest?.abort();window.removeEventListener('storage',changed);window.removeEventListener('online',reconnected);};
+  return()=>{activeRequest?.abort();clearTimeout(copyTimer);window.removeEventListener('storage',changed);window.removeEventListener('online',reconnected);};
  });
  function loadMore(){if(!loading&&!loadingMore&&!error&&!moreError&&items.length<total)load({q,group,ribbon,from,to,sort},page+1);}
  function infiniteScroll(node){
@@ -103,6 +103,11 @@
  }
  function reset(){q='';group='';ribbon='';from='';to='';sort='newest';}
  function chooseGroup(name){group=name;}
+ let copyTimer;
+ async function copyName(set){
+  try { await navigator.clipboard.writeText(set.title); copiedId=set.id; clearTimeout(copyTimer); copyTimer=setTimeout(()=>copiedId=null,2000); }
+  catch { copiedId=null; }
+ }
  function open(set,index=0){cardOrigin=document.querySelector(`[data-set-id="${set.id}"]`)?.getBoundingClientRect();selected=set;imageIndex=index;landscape=false;}
  function close(event){
   event?.preventDefault?.();
@@ -168,22 +173,14 @@
  </section>
 
  <section class="archive" id="collection">
-  <aside class:mobile-open={filtersOpen}>
-   <div class="aside-heading"><span>REFINE YOUR VIEW</span><SlidersHorizontal size={14}/></div>
-   <label class="search-box"><Search size={17}/><input aria-label="Search image sets" placeholder="Search the archive..." bind:value={q}/>{#if q}<button aria-label="Clear search" onclick={()=>q=''}><X size={13}/></button>{/if}</label>
-   <div class="filter-label">GROUPS & ARTISTS</div>
-   <div class="group-list"><button class:chosen={!group} onclick={()=>chooseGroup('')}><span>All artists</span><span class="count">{facets.total}</span></button>{#each facets.groups as f}<button class:chosen={group===f.name} onclick={()=>chooseGroup(f.name)}><span>{f.name}</span><span class="count">{f.count}</span></button>{/each}</div>
-   <div class="date-filter"><div class="filter-label"><CalendarDays size={13}/> DATE OF SET</div><label>From<input aria-label="From date" type="date" bind:value={from}/></label><label>To<input aria-label="To date" type="date" bind:value={to}/></label></div>
-   {#if filtered}<button class="reset" onclick={reset}><X size={13}/> Clear all filters</button>{/if}
-   <div class="aside-note"><Asterisk size={22}/><p>A collection of moments.<br/>Find the ones that stay.</p></div>
-  </aside>
   <div class="collection-content">
-   <div class="collection-heading"><div class="quick-groups">{#each ['', 'LE SSERAFIM', 'aespa', 'IVE', 'TWICE'] as name}<button class:selected={group===name} onclick={()=>chooseGroup(name)}>{name||'All sets'}</button>{/each}</div><div class="collection-actions"><button class="mobile-filter" aria-expanded={filtersOpen} onclick={()=>filtersOpen=!filtersOpen}><SlidersHorizontal size={16}/> Filters</button><button class="guide-trigger" aria-label="Open short guide" title="Short guide" onclick={showGuide}><CircleHelp size={20}/></button><button class="collection-icon" aria-label={view==='cards'?'Switch to table view':'Switch to card view'} title={view==='cards'?'Table view':'Card view'} aria-pressed={view==='table'} aria-controls="collection-results" onclick={()=>view=view==='cards'?'table':'cards'}>{#if view==='cards'}<TableProperties size={23}/>{:else}<LayoutGrid size={23}/>{/if}</button></div></div>
+   <div class="collection-heading"><div class="quick-groups" aria-label="Filter by artist"><button class:selected={!group} aria-pressed={!group} onclick={()=>chooseGroup('')}><span>All sets</span><small>{facets.total}</small></button>{#each facets.groups as f}<button class:selected={group===f.name} aria-pressed={group===f.name} onclick={()=>chooseGroup(f.name)}><span>{f.name}</span><small>{f.count}</small></button>{/each}</div><div class="collection-actions"><button class="guide-trigger" aria-label="Open short guide" title="Short guide" onclick={showGuide}><CircleHelp size={20}/></button><button class="collection-icon" aria-label={view==='cards'?'Switch to table view':'Switch to card view'} title={view==='cards'?'Table view':'Card view'} aria-pressed={view==='table'} aria-controls="collection-results" onclick={()=>view=view==='cards'?'table':'cards'}>{#if view==='cards'}<TableProperties size={23}/>{:else}<LayoutGrid size={23}/>{/if}</button></div></div>
+   <div class="archive-filters"><label class="search-box"><Search size={17}/><input aria-label="Search image sets" placeholder="Search the archive..." bind:value={q}/>{#if q}<button aria-label="Clear search" onclick={()=>q=''}><X size={13}/></button>{/if}</label><label>From <input aria-label="From date" type="date" bind:value={from}/></label><label>To <input aria-label="To date" type="date" bind:value={to}/></label>{#if filtered}<button class="reset" onclick={reset}><X size={13}/> Clear filters</button>{/if}</div>
    <div class="collection-toolbar"><div class="view-controls"><label>Ribbon<select aria-label="Filter by ribbon type" bind:value={ribbon}><option value="">All types</option><option value="new">NEW</option><option value="selective">SELECTIVE</option><option value="wishlist">WISH LIST</option><option value="noTrade">NO TRADE</option></select></label><label>Group by<select aria-label="Group by" bind:value={by}><option value="none">None</option><option value="group">Artist</option><option value="date">Date</option></select></label><label>Sort<select aria-label="Sort sets" bind:value={sort}><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="name">Name A–Z</option></select></label></div></div>
    {#if error}<div class="status error" role="alert"><CircleHelp size={25}/><h3>Couldn't load the archive</h3><p>{error}</p><button onclick={()=>load({q,group,ribbon,from,to,sort})}>Try again</button></div>
    {:else if loading}<div class="gallery-grid" aria-label="Loading image sets">{#each Array(6) as _}<div class="skeleton-card"><div></div><span></span><span></span></div>{/each}</div>
    {:else if !items.length}<div class="status"><Search size={30}/><h3>No moments found</h3><p>Try another artist, name, or date range.</p><button onclick={reset}>Reset filters <ArrowRight size={16}/></button></div>
-   {:else}<div id="collection-results">{#each sections as section (section.label)}{#if section.label}<h3 class="section-label">{section.label}<span>{section.items.length} SETS LOADED</span></h3>{/if}{#if view==='table'}<GalleryTable items={section.items} onopen={open}/>{:else}<div class="gallery-grid">{#each section.items as set (set.id)}<div class="card-stage" use:floatingCard><article class="gallery-card" data-set-id={set.id} class:custom-color={!!set.style?.color} style={set.style?.color?`--card-color: ${set.style.color}`:undefined}><CardCarousel {set} number={String(items.indexOf(set)+1).padStart(3,'0')} onopen={open}/>{#if set.style?.wishlist}<span class="corner-ribbon ribbon-wishlist">Wish list</span>{/if}{#if set.style?.new}<span class="corner-ribbon ribbon-new">New</span>{/if}{#if set.style?.noTrade}<span class="corner-ribbon ribbon-no-trade">No trade</span>{/if}{#if set.style?.selective}<span class="corner-ribbon ribbon-selective">Selective</span>{/if}<div class="card-meta"><div class="card-date">{displayDate(set.date)}<span class="group-tag">{set.group}</span></div><button class="card-title" onclick={()=>open(set)}>{set.title}</button><div class="card-source"><span class="source-badge" class:unlisted={!set.source.trim()} class:yoichi={set.source.trim().toLowerCase()==='yoichi69'} style={`--shop-hue: ${sourceHue(set.source)??0}`}>{set.source || 'Source unlisted'}</span>{#if set.example.startsWith('https://')}<a class="card-link" href={set.example} target="_blank" rel="noreferrer" aria-label={`Open example post for ${set.title}`}>Link <ArrowUpRight size={12}/></a>{/if}</div></div></article></div>{/each}</div>{/if}{/each}</div>
+   {:else}<div id="collection-results">{#each sections as section (section.label)}{#if section.label}<h3 class="section-label">{section.label}<span>{section.items.length} SETS LOADED</span></h3>{/if}{#if view==='table'}<GalleryTable items={section.items} onopen={open}/>{:else}<div class="gallery-grid">{#each section.items as set (set.id)}<div class="card-stage" use:floatingCard><article class="gallery-card" data-set-id={set.id} class:custom-color={!!set.style?.color} style={set.style?.color?`--card-color: ${set.style.color}`:undefined}><CardCarousel {set} number={String(items.indexOf(set)+1).padStart(3,'0')} onopen={open}/>{#if set.style?.wishlist}<span class="corner-ribbon ribbon-wishlist">Wish list</span>{/if}{#if set.style?.new}<span class="corner-ribbon ribbon-new">New</span>{/if}{#if set.style?.noTrade}<span class="corner-ribbon ribbon-no-trade">No trade</span>{/if}{#if set.style?.selective}<span class="corner-ribbon ribbon-selective">Selective</span>{/if}<div class="card-meta"><div class="card-date">{displayDate(set.date)}<button class="group-tag" aria-label={`Filter by ${set.group}`} onclick={()=>chooseGroup(set.group)}>{set.group}</button></div><div class="card-title-row"><button class="card-title" onclick={()=>open(set)}>{set.title}</button><button class:copied={copiedId===set.id} class="copy-name" aria-label={copiedId===set.id?`Copied ${set.title}`:`Copy name ${set.title}`} title={copiedId===set.id?"Copied":"Copy name"} onclick={()=>copyName(set)}>{#if copiedId===set.id}<Check size={14}/> Copied{:else}<Copy size={15}/>{/if}</button></div><div class="card-source"><span class="source-badge" class:unlisted={!set.source.trim()} class:yoichi={set.source.trim().toLowerCase()==='yoichi69'} style={`--shop-hue: ${sourceHue(set.source)??0}`}>{set.source || 'Source unlisted'}</span>{#if set.example.startsWith('https://')}<a class="card-link" href={set.example} target="_blank" rel="noreferrer" aria-label={`Open example post for ${set.title}`}>Link <ArrowUpRight size={12}/></a>{/if}</div></div></article></div>{/each}</div>{/if}{/each}</div>
    <div class="load-status" use:infiniteScroll={items.length}>
     <span>Showing 1–{items.length} of {total} sets</span>
     {#if moreError}<div class="load-error" role="alert"><span>{moreError}</span><button onclick={()=>{moreError='';loadMore();}}>Retry loading more</button></div>
